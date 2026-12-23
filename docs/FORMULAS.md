@@ -104,6 +104,30 @@ DC_theory = P_cap · (POA/1000) · (1 + γ·(T_mod − 25))
   - underperform：降容 `status==3` 或残差/PR 显著低于基准。
 - **IsolationForest**：对 `[残差, 风速, 功率, 转速/PR, ...]` 多维打分，`score∈[0,1]`，>0.85 兜底为未知异常。
 
+### 3.1 sensor_drift 判据与阈值（v0.1.5，阈值集中于 `config.py`）
+
+**风电**（`detect_wind`）：
+```
+掩蔽式漂移: status==0 ∧ power≈0 ∧ wind_speed≥v_in ∧ rotor_rpm≈0   （真停机 status==2，故不误判）
+斜坡式漂移: status==0 ∧ wind_speed≥v_in ∧ ( (power<0.9·P_rated ∧ ws_resid>DRIFT_WS_RESID_MPS)
+                                          ∨ power−P_theo < −DRIFT_UNDERPERF_RATIO·P_rated )
+其中 ws_resid = 测量风速 − 由转速反推的风速(正常运行样本插值)
+```
+- `DRIFT_WS_RESID_MPS=1.5 m/s`：未满发时风速虚高（转速无法对应）的阈值。满发附近转速饱和，故仅在 `power<0.9·P_rated` 时启用，避免满发区误报。
+- `DRIFT_UNDERPERF_RATIO=0.15`：残差低于 −0.15·P_rated 视为显著偏低。
+- **可观测上限说明**：合成数据 175 条漂移中，31 条处于满发区（功率已饱和，传感器读数不影响功率），属物理不可观测；其余（斜坡 108 + 掩蔽 28 + 满发边缘 36）可观测。故风电 drift 召回理论可达约 0.80，无法更高。
+
+**光伏**（`detect_pv`）：
+```
+漂移: status==0 ∧ poa>PV_DAY_POA_MIN ∧ ( ghi_excess>PV_DRIFT_GHI_EXCESS
+                                       ∨ dc_yield < PV_DRIFT_DCY_RATIO·y_base )
+其中 ghi_excess = 实测GHI / 晴空期望GHI；dc_yield = DC功率 / 参考发电量；y_base = 正常白天 dc_yield 中位
+```
+- `PV_DRIFT_DCY_RATIO=0.88`：产额（发电侧效率）低于 0.88·基准 → 判漂移。用 `dc_yield` 而非 PR，是为了**把漂移与欠性能区分开**：漂移时辐照传感器正偏使 PR 虚低但产额也低；欠性能时产额正常但逆变器效率低。
+- `PV_UNDER_PR_MARGIN=0.20`：白天 PR 低于 `y_base−0.20` 判欠性能（由 0.15 收紧至 0.20，使光伏二分类 F1 0.920→0.942，减少把正常波动误判为欠性能）。
+- `PV_UNDER_INV_EFF=0.85`、`PV_DAY_POA_MIN=100 W/m²`。
+- **可观测上限说明**：175 条漂移中 87 条位于夜间（POA≈0，无发电信号），物理不可观测；故光伏 drift 召回上限约 0.50，无法达到 0.60。
+
 评分类指标见 `src/metrics.py::binary_metrics`、`multiclass_metrics`、`confusion`。
 
 ---

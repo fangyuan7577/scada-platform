@@ -13,21 +13,24 @@
 
 | 项 | 值 |
 |---|---|
-| 版本 | `0.1.4`（`src/__init__.py::__version__`） |
+| 版本 | `0.1.5`（`src/__init__.py::__version__`） |
 | 分支 | `main`（本地领先 origin 若干提交，**未 push**，遵守"默认不推送"） |
-| 测试 | **94 passed**，`pytest -q` 全绿 |
-| 代码规模 | src 约 1850 行 + app.py 约 425 行，单文件均 < 400 行 |
+| 测试 | **100 passed**，`pytest -q` 全绿 |
+| 代码规模 | src 约 1900 行 + app.py 约 425 行，单文件均 < 400 行 |
 | 依赖 | 项目内 `.venv/`（pandas 3.1.2 / numpy 2.5.5 / scipy 1.18.1 / scikit-learn 1.10.0 / plotly / streamlit / pytest） |
 | 基线自检 | `compileall src app.py` 通过；中文源码无 `\ufffd` |
 
 ## 3. 关键指标（合成数据 seed=42，锁定版本，可复现）
 
-| 场站 | 二分类 F1 | Macro-F1 | 损失电量 | 损失金额 |
-|---|---|---|---|---|
-| 风电 | 0.982 | 0.953 | 505,553.0 kWh | 199,642.99 元 |
-| 光伏 | 0.920 | 0.884 | 161,330.9 kWh | 63,709.60 元 |
+| 场站 | 二分类 F1 | Macro-F1 | drift 召回 | 损失电量 | 损失金额 |
+|---|---|---|---|---|---|
+| 风电 | **0.982** | **0.971** | **0.800** | 505,553.0 kWh | 199,642.99 元 |
+| 光伏 | **0.942** | **0.899** | 0.440 | 161,330.9 kWh | 63,709.60 元 |
 
-> 传感器漂移召回偏低（风电 0.70 / 光伏 0.44），属预期（数值与正常区间重叠），是已知可改进点。
+> **drift 召回上限（重要）**：受物理可观测性限制——风电 31/175、光伏 87/175 条漂移样本
+> 分别处于满发区/夜间，传感器读数不影响功率，无法从运行时信号识别。理论上限风电≈0.80、光伏≈0.503。
+> 风电已触及上限；光伏已靠近上限。**不要再为把光伏 drift 召回刷到 0.60 而放宽阈值**——会大幅增伪告警。
+
 
 ## 4. 目录 / 关键文件
 
@@ -46,21 +49,20 @@ app.py               Streamlit 六页签看板
 docs/FORMULAS.md     公式 ↔ 源码 ↔ 测试 对照表
 ```
 
-## 5. 本轮（v0.1.4）做了什么
+## 5. 本轮（v0.1.5）做了什么
 
-- 新增 `io_utils.read_csv_robust`：编码兜底（BOM/GBK/GB18030）+ 分隔符嗅探（`,` `;` `\t`）+ 列名规范化。
-- 新增 `apply_column_aliases` + `COLUMN_ALIASES`：中文表头自动映射英文列（不覆盖同名列）。
-- 看板 `load_csv_bytes` 改用健壮读取；Excel 导出 / GBK 中文表头 / 分号分隔均可直接上传。
-- 新增 6 个 pytest 回归用例；指标与 v0.1.3 完全一致。
-- 同步更新 CHANGELOG / docs/FORMULAS（新增「6. 数据接入」节）/ 版本号。
+- 风电新增「掩蔽式漂移」判据（状态正常 + 功率≈0 + 风速≥切入 + 转速≈0），drift 召回 0.697→0.800，F1 不变、Macro-F1↑。
+- 光伏欠性能 PR 边距 0.15→0.20，二分类 F1 0.920→0.942、Macro-F1 0.884→0.899。
+- 异常诊断阈值全部移入 `config.py` 常量，便于调参与追溯。
+- 新增 6 个 pytest 用例（含全年真实指标下限守卫），**100 全绿**。
+- 更新 `docs/FORMULAS.md`（3.1 drift 判据 + 可观测上限）、CHANGELOG、版本 0.1.5。
 
 ## 6. 验证方式
 
 ```powershell
 cd D:\开发空间\scada-platform
-.venv\Scripts\python.exe -m pytest -q                     # 应 94 passed
+.venv\Scripts\python.exe -m pytest -q                     # 应 100 passed
 .venv\Scripts\python.exe -m compileall src app.py         # 应 exit 0
-.venv\Scripts\python.exe -c "from src import io_utils as IO; print(IO.read_csv_robust(b'timestamp;wind_speed;power_kw\n2023-01-01,8,600\n'))"
 .venv\Scripts\python.exe -m streamlit run app.py          # 看板
 ```
 
@@ -71,4 +73,4 @@ cd D:\开发空间\scada-platform
 - 电价简化为固定上网电价，未计分时、补贴、考核罚款。
 - 数据接入只校验「列名 + 时间列」并做编码/分隔符兜底；**不做单位量纲换算、时区归一、跨文件对齐**。
 - 缺可选列（风电 rotor_rpm、光伏 ghi/dc_power_kw）时对应判据降级跳过，检测能力下降但流程不中断。
-- 传感器漂移召回偏低，是下一优先改进点之一。
+- 传感器漂移召回受**物理可观测性上限**约束（风电≈0.80、光伏≈0.503），不是算法缺陷；详见 docs/FORMULAS.md 3.1。

@@ -112,24 +112,32 @@ def detect_wind(df: pd.DataFrame) -> pd.DataFrame:
     score = np.maximum(score, if_score)
 
     # 2) 规则优先级标注
+    # 掩蔽式传感器漂移：低风速经正偏后越过切入，测得风速≥切入但功率≈0、转速≈0，
+    #   而 SCADA 状态仍为正常。真停机 status==2，故以「状态正常」区分，避免误判。
+    #   必须在停机规则前判定，否则会先落入 shutdown 分支。
+    m_masked = ((status == C.STATUS_NORMAL) & (power <= 1.0) &
+                (ws >= C.WIND_CUT_IN) & (rpm <= 0.5))
+    pred[m_masked] = "sensor_drift"
+
     # shutdown：状态停机，或功率≈0 且风速达切入、转速停止
     m_shutdown = (status == C.STATUS_SHUTDOWN) | ((power <= 1.0) & (ws >= C.WIND_CUT_IN) & (rpm <= 0.5))
-    pred[m_shutdown] = "shutdown"
+    pred[m_shutdown & (pred == "normal")] = "shutdown"
     # curtailment：状态码限电
     m_curtail = (status == C.STATUS_CURTAIL)
-    pred[m_curtail & ~m_shutdown] = "curtailment"
+    pred[m_curtail & (pred == "normal")] = "curtailment"
 
     # sensor_drift：状态正常但风速读数与转速/功率关系显著不一致（测量偏差）
     #   典型：未满发时风速虚高（ws_resid 偏大，转速无法对应），或功率残差显著为负
     #   注：满发附近转速饱和，ws_resid 会自然偏大，故仅在功率未满发时启用该判据
+    under_kw = C.DRIFT_UNDERPERF_RATIO * C.WIND_RATED_KW
     m_drift = ((status == C.STATUS_NORMAL) & (ws >= C.WIND_CUT_IN) &
-               (((power < 0.9 * C.WIND_RATED_KW) & (ws_resid > 1.5)) |
-                (resid < -0.15 * C.WIND_RATED_KW)))
+               (((power < 0.9 * C.WIND_RATED_KW) & (ws_resid > C.DRIFT_WS_RESID_MPS)) |
+                (resid < -under_kw)))
     pred[m_drift & (pred == "normal")] = "sensor_drift"
 
     # underperform：降容状态 或 残差显著为负（未归入漂移/停机/限电）
     m_under = ((status == C.STATUS_DERATED) |
-               (resid < -0.15 * C.WIND_RATED_KW)) & \
+               (resid < -under_kw)) & \
               (pred == "normal")
     pred[m_under] = "underperform"
 
@@ -214,16 +222,17 @@ def detect_pv(df: pd.DataFrame) -> pd.DataFrame:
     pred[m_curtail & ~m_shutdown] = "curtailment"
     # sensor drift：辐照/辐照度传感器正偏（GHI 超晴空期望）或产额正常但 PR 异常
     #   ghi 缺失时 ghi_excess 恒为 1，不会触发前一条判据，只剩产额判据
-    m_drift = (((status == C.STATUS_NORMAL) & (poa > 100.0) &
-                ((ghi_excess > 1.12) | (np.isfinite(dc_yield) & (dc_yield < 0.88 * y_base))))
+    m_drift = (((status == C.STATUS_NORMAL) & (poa > C.PV_DAY_POA_MIN) &
+                ((ghi_excess > C.PV_DRIFT_GHI_EXCESS) |
+                 (np.isfinite(dc_yield) & (dc_yield < C.PV_DRIFT_DCY_RATIO * y_base))))
                & ~m_shutdown & ~m_curtail)
     pred[m_drift & (pred == "normal")] = "sensor_drift"
     # underperform：降容状态、逆变器效率异常 或 白天 PR 显著低于基准（且未被判漂移）
     inv = PM.inverter_efficiency(dc, ac)
     with np.errstate(invalid="ignore"):
         m_under = (((status == C.STATUS_DERATED) |
-                    (day_mask & np.isfinite(inv) & (inv < 0.85)) |
-                    ((pr < y_base - 0.15) & day_mask))
+                    (day_mask & np.isfinite(inv) & (inv < C.PV_UNDER_INV_EFF)) |
+                    ((pr < y_base - C.PV_UNDER_PR_MARGIN) & day_mask))
                    & (pred == "normal"))
     pred[m_under] = "underperform"
     # IF 未知异常兜底

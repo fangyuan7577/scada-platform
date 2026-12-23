@@ -54,6 +54,49 @@ def test_wind_binary_f1_reasonable(wind_det):
     assert m["f1"] > 0.7
 
 
+# ---------------- 本轮：sensor_drift 召回提升 ----------------
+def test_wind_masked_drift_detected():
+    """状态正常 + 功率≈0 + 测量风速过切入 + 转速≈0：判漂移（非停机）。"""
+    df = pd.DataFrame({
+        "timestamp": pd.date_range("2023-01-01", periods=40, freq="h"),
+        "wind_speed": np.full(40, 4.2),
+        "power_kw": np.zeros(40),
+        "rotor_rpm": np.zeros(40),
+        "status": np.full(40, C.STATUS_NORMAL),
+    })
+    out = AN.detect_wind(df)
+    assert (out["pred_label"] == "sensor_drift").mean() > 0.9
+
+
+def test_wind_true_shutdown_not_drift():
+    """真停机（status==2）功率≈0 转速≈0 仍判停机，不被漂移规则误判。"""
+    df = pd.DataFrame({
+        "timestamp": pd.date_range("2023-01-01", periods=40, freq="h"),
+        "wind_speed": np.full(40, 8.0),
+        "power_kw": np.zeros(40),
+        "rotor_rpm": np.zeros(40),
+        "status": np.full(40, C.STATUS_SHUTDOWN),
+    })
+    out = AN.detect_wind(df)
+    assert (out["pred_label"] == "shutdown").all()
+
+
+def test_pv_underperform_pr_margin_from_config():
+    """配置常量存在且用于光伏欠性能/漂移判据（阈值可追溯）。"""
+    assert hasattr(C, "PV_UNDER_PR_MARGIN")
+    assert abs(C.PV_UNDER_PR_MARGIN - 0.20) < 1e-9
+    assert hasattr(C, "DRIFT_WS_RESID_MPS")
+    assert hasattr(C, "PV_DRIFT_DCY_RATIO")
+
+
+def test_pv_detect_true_label_symmetry():
+    """删除 true_label 后光伏预测完全一致（禁泄漏回归）。"""
+    df, _ = IO.clean_frame(SD.generate_pv_dataframe(n_hours=800), bounds=IO.PV_BOUNDS)
+    a = AN.detect_pv(df)
+    b = AN.detect_pv(df.drop(columns=["true_label"]))
+    assert (a["pred_label"].to_numpy() == b["pred_label"].to_numpy()).all()
+
+
 def test_pv_detect_columns(pv_det):
     _, out = pv_det
     assert "pred_label" in out.columns
@@ -182,3 +225,25 @@ def test_pv_detect_missing_required_column():
     out = AN.detect_pv(df)
     assert (out["pred_label"] == "normal").all()
 
+
+def test_full_year_wind_metrics_floor():
+    """全年合成数据（seed=42）真实计算：风电 drift 召回≥0.75 且 F1 不低于 0.97。
+
+    指标为真实计算，用于防止后续改动静默退化；若阈值依赖数据变化需同步调整假设。
+    """
+    df, _ = IO.clean_frame(SD.generate_wind_dataframe(), bounds=IO.WIND_BOUNDS)
+    out = AN.detect_wind(df)
+    mc = M.multiclass_metrics(out["true_label"], out["pred_label"], labels=C.LABELS)
+    b = M.binary_metrics(out["true_label"], out["pred_label"])
+    assert mc["per_class_recall"]["sensor_drift"] >= 0.75
+    assert b["f1"] >= 0.97
+
+
+def test_full_year_pv_f1_floor():
+    """全年合成数据（seed=42）真实计算：光伏二分类 F1 不低于 0.93、drift 召回≥0.40。"""
+    df, _ = IO.clean_frame(SD.generate_pv_dataframe(), bounds=IO.PV_BOUNDS)
+    out = AN.detect_pv(df)
+    mc = M.multiclass_metrics(out["true_label"], out["pred_label"], labels=C.LABELS)
+    b = M.binary_metrics(out["true_label"], out["pred_label"])
+    assert b["f1"] >= 0.93
+    assert mc["per_class_recall"]["sensor_drift"] >= 0.40
