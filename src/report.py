@@ -138,6 +138,7 @@ class ReportInputs:
     quality: dict | None = None
     data_quality: object | None = None
     recoverable: dict | None = None
+    attribution_frame: pd.DataFrame | None = None
     chart_html: str | None = None
     kind: str = "wind"
 
@@ -164,6 +165,8 @@ def export_html_report(path, *, inputs: ReportInputs | None = None,
     anomaly_by_cat, monthly_loss, low_pr = inputs.anomaly_by_cat, inputs.monthly_loss, inputs.low_pr
     quality, data_quality, recoverable = inputs.quality, inputs.data_quality, inputs.recoverable
     chart_html, kind = inputs.chart_html, inputs.kind
+    attr_html = _table_html(inputs.attribution_frame, max_rows=10) if inputs.attribution_frame is not None \
+        else "<p>（无真值，跳过误报/漏报诊断）</p>"
     p = Path(path)
     ensure_dir(p.parent)
     binary = metrics.get("binary", {}) if metrics else {}
@@ -227,6 +230,9 @@ table.tbl th{{background:#eff6ff;}}
 <div class="metric">多分类 Macro-F1：{multi.get('macro_f1', 0):.4f}</div>
 <table class="tbl"><tr><th>类别</th><th>召回率</th></tr>{recall_rows}</table>
 
+<p><b>按类误报/漏报诊断（离线真值对照）</b></p>
+{attr_html}
+
 <h2>三、损失与经济</h2>
 {_kpi_html(loss_summary)}
 <p>可恢复损失（欠性能+漂移，内部可修复）：{recoverable_html}</p>
@@ -262,6 +268,7 @@ def export_all(df_loss: pd.DataFrame, metrics: dict = None, loss_summary: dict =
                quality: dict | None = None,
                data_quality=None,
                recoverable: dict | None = None,
+               attribution_frame: pd.DataFrame | None = None,
                inputs: ReportInputs | None = None) -> dict:
     """一次性导出报告，返回路径字典。
 
@@ -278,6 +285,7 @@ def export_all(df_loss: pd.DataFrame, metrics: dict = None, loss_summary: dict =
         data_quality = inputs.data_quality if inputs.data_quality is not None else data_quality
         recoverable = inputs.recoverable if inputs.recoverable is not None else recoverable
         chart_html = inputs.chart_html if inputs.chart_html is not None else chart_html
+        attribution_frame = inputs.attribution_frame if inputs.attribution_frame is not None else attribution_frame
     metrics = metrics or {}
     loss_summary = loss_summary or {}
     out = ensure_dir(out_dir)
@@ -305,6 +313,6 @@ def export_all(df_loss: pd.DataFrame, metrics: dict = None, loss_summary: dict =
             kpis=kpis, metrics=metrics, loss_summary=loss_summary,
             anomaly_by_cat=anomaly_by_cat, monthly_loss=monthly_loss, low_pr=low_pr,
             quality=quality, data_quality=data_quality, recoverable=recoverable,
-            chart_html=chart_html, kind=kind))
+            attribution_frame=attribution_frame, chart_html=chart_html, kind=kind))
     paths["html"] = html_path
     return paths

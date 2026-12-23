@@ -15,6 +15,7 @@ import streamlit as st
 
 from src import wind_model as WM
 from src import metrics as M
+from src import anomaly as AN
 from src import report as RP
 
 DISCLAIMER = "合成数据演示 / 售前估算口径，不构成运行考核依据。"
@@ -233,6 +234,15 @@ def tab_anomaly(row: dict):
     st.dataframe(pd.DataFrame([{"类别": k, "召回率": v} for k, v in pr.items()]),
                  use_container_width=True, hide_index=True)
 
+    # 误报/漏报诊断（真值仅离线评估用）
+    st.markdown("**误报 / 漏报诊断（TP/FP/FN，真值仅离线评估用）**")
+    attr = row.get("attribution") or {}
+    aframe = AN.attribution_frame(attr)
+    if not aframe.empty:
+        st.dataframe(aframe, use_container_width=True, hide_index=True)
+    else:
+        st.info("无真值标签，跳过误报/漏报诊断（上传真实数据通常无 true_label）。")
+
     st.markdown("**异常分数时间线**")
     step = max(1, len(df) // 3000)
     sub = df.iloc[::step]
@@ -359,7 +369,9 @@ def tab_report(row: dict, kind: str):
                 kpis=row["kpis"], metrics=metrics, loss_summary=ls,
                 anomaly_by_cat=row["loss_by_cat"], low_pr=row.get("low_pr_diag"),
                 data_quality=row.get("quality"), quality=_wind_quality(row, kind),
-                recoverable=row.get("recoverable"), kind=kind))
+                recoverable=row.get("recoverable"),
+                attribution_frame=AN.attribution_frame(row.get("attribution") or {}),
+                kind=kind))
         st.download_button("⬇ HTML 简报", html.read_bytes(),
                            file_name=f"report_{kind}.html", mime="text/html",
                            use_container_width=True)

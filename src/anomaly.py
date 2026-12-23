@@ -315,3 +315,20 @@ def attribution_summary(detected: pd.DataFrame, true_col: str = "true_label",
         "precision": round(precision, 4), "recall": round(recall, 4),
         "per_class": per_class,
     }
+
+
+def attribution_frame(attr: dict) -> pd.DataFrame:
+    """把 attribution_summary 结果转为「类别/TP/FP/FN/召回/精确」表，供看板/报告展示。
+
+    无数据时返回空表（带固定列）。仅离线评估用途。
+    """
+    cols = ["类别", "TP", "FP", "FN", "召回率", "精确率"]
+    if not attr or "per_class" not in attr:
+        return pd.DataFrame(columns=cols)
+    rows = []
+    for lab, v in attr["per_class"].items():
+        rows.append({
+            "类别": lab, "TP": v["tp"], "FP": v["fp"], "FN": v["fn"],
+            "召回率": v["recall"], "精确率": v["precision"],
+        })
+    return pd.DataFrame(rows, columns=cols)

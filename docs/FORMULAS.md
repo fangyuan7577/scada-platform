@@ -220,6 +220,18 @@ tab = crosstab( month(timestamp), pred_label )
 - 用途：看板 Tab4 展示「异常按类别×月」分布，便于发现季节性异常聚集。
 - 仅统计 `pred_label`（预测，非真值）；无 `pred_label`/`timestamp` 返回空表，不报错。
 
+### 3.3 按类误报/漏报诊断（v0.1.22）
+
+原文件：`src/anomaly.py::attribution_summary` / `attribution_frame` / 测试：`tests/test_attribution_panel.py`
+
+```
+对每个类别 c：TP=真为c且预测c；FP=真非c但预测c；FN=真为c但预测非c
+召回率 = TP/(TP+FN)；精确率 = TP/(TP+FP)（分母 0 记 None）
+```
+- **红线**：仅用 `true_label` 作**离线评估对照**，禁止回流为检测输入特征。
+- 无 `true_label`（上传真实数据常见）时，看板与 HTML 显示"跳过误报/漏报诊断"，不报错。
+- 看板 Tab4 与 HTML「异常检测评估」小节均展示该表。
+
 ---
 
 ## 4. 损失与经济

@@ -35,6 +35,7 @@ def _assemble(kind: str, det, quality, ev, metrics, loss_df,
         "loss_by_month": LE.aggregate_by_period(loss_df, "M"),
         "monthly_report": LE.monthly_loss_report(loss_df),
         "recoverable": LE.recoverable_loss(loss_df),
+        "attribution": AN.attribution_summary(det),
         "kpis": kpis,
     }
 

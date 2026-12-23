@@ -2,6 +2,19 @@
 
 本文件记录《新能源场站 SCADA 性能评估与异常诊断平台》的版本变更。
 
+## v0.1.22
+
+### 新增（误报/漏报诊断面板）
+- 新增 `anomaly.attribution_frame(attr)`：把 `attribution_summary` 结果转为「类别/TP/FP/FN/召回率/精确率」表。
+- `pipeline` 统一字典增 `attribution`（= `anomaly.attribution_summary(df)`，**true_label 仅离线评估对照**）。
+- 看板 Tab4 增「误报/漏报诊断」表（无真值时提示"跳过"）；HTML 简报「异常检测评估」增按类 TP/FP/FN 表
+  （`ReportInputs.attribution_frame`）。
+- 新增 `tests/test_attribution_panel.py` 5 用例，**203 passed + 1 skipped**；`docs/FORMULAS.md` §3 补口径。
+- **红线遵守**：attribution 只用 true_label 作离线对照，未回流为检测特征；无 true_label 时面板安全跳过。
+
+### 指标（seed=42，未回归）
+- 风电 F1 0.982 / 损失 505,553.0 kWh；光伏 F1 0.963 / 损失 161,330.9 kWh。
+
 ## v0.1.21
 
 ### 新增（Weibull 理论容量因子对标）

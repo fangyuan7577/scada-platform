@@ -1,28 +1,29 @@
 # NEXT_PROMPT — 下一轮唯一目标
 
-> 本轮复盘（v0.1.21）：Weibull 理论 CF vs 实际 CF 对标完成（gap≈0.0345≈损失率量级），198 passed + 1 skipped。
-> 摩擦点：①原定「限电平坦截断」在本合成数据上不成立（限电为随机 cap、383 个功率值），**发现数据不支撑时要果断换目标、不为指标硬凑**，并如实记入 CHANGELOG。
-> ②先离线量化再动手，避免白做一轮。删除已完成项，只留 1 个主目标。
+> 本轮复盘（v0.1.22）：误报/漏报诊断面板完成，Tab4 + HTML 均接入，无真值安全跳过，203 passed + 1 skipped。
+> 摩擦点：①`ReportInputs` 新增字段后，`_to_inputs` 靠 dataclass 字段集自动生效、无需手改——dataclass 收敛的收益体现；
+> ②HTML f-string 段落增删后已确认无重复/丢失。删除已完成项，只留 1 个主目标。
 
 ## 唯一主目标
-**异常诊断：`attribution_summary` 结果接入看板与报告，形成「误报/漏报诊断」面板**（优先级 4，闭环可解释性）。
-现状：`anomaly.attribution_summary` 已实现（离线 TP/FP/FN），但只在测试里用，未在看板/报告呈现。
+**光伏 PR 温度修正口径升级：把解析期望 PR 的固定温度系数升级为可配置 + 输出温度修正灵敏度**（优先级 3）。
+现状：`validate_pv.analytical_pr` 用固定 `PV_TEMP_COEFF=-0.004`；无"温度对 PR 影响的量化"。
 
 ## 验收标准（可量化）
-1. `pipeline` 统一字典增 `attribution`（= `anomaly.attribution_summary(df)`，用 true_label 仅作离线对照）。
-2. 看板 Tab4 增「误报/漏报诊断」表（各类别 TP/FP/FN + precision/recall），并注明"真值仅离线评估用"。
-3. HTML 简报「异常检测评估」小节增按类 TP/FP/FN 表。
-4. `pytest -q` 全绿且用例数 ≥ 202；`compileall`、无 `\ufffd`；风电 F1≥0.982、光伏 F1≥0.963、损失不变。
-5. 新增 ≥4 测试（pipeline 含 attribution、看板函数可调用不崩、HTML 含诊断表、无真值时安全）。
+1. 新增 `pv_model.pr_temp_sensitivity(df) -> dict`：分别用 γ=−0.003/−0.004/−0.005 计算日聚合期望 PR，
+   输出三档 `pr_ref_gamma` 与相对基准的 ΔPR（百分点），量化温度系数不确定性对 PR 结论的影响。
+2. 断言：三档 PR 单调（γ 越负 PR 越低），且极差 `spread_pp` 在合理区间（0.1~5 百分点）。
+3. `docs/FORMULAS.md §2` 补「温度系数灵敏度」口径；README 无需改。
+4. `pytest -q` 全绿且用例数 ≥ 207；`compileall`、无 `\ufffd`；风电 F1≥0.982、光伏 F1≥0.963、损失不变。
+5. 新增 ≥4 测试（三档键、单调性、spread 区间、空输入）。
 
 ## 次目标（最多 2 个）
-- 次 1：README 说明该面板仅供离线评估。
-- 次 2：docs/FORMULAS.md §3 补「按类 TP/FP/FN」口径。
+- 次 1：看板 Tab3 显示「PR 温度灵敏度 spread」一句（可选）。
+- 次 2：把三档 γ 放 `config.py`（可选）。
 
 ## 已知风险
-- **红线**：attribution 只能用 true_label 做离线对照，禁止回流成检测特征；上传无 true_label 数据时该面板应显示"无真值，跳过"。
-- 不改检测逻辑与阈值，只做展示与传递。
-- HTML 表格注意转义。
+- 只做**离线灵敏度分析**，不改变 `analytical_pr` 主口径（避免影响 v0.1.7 的偏差基线）。
+- 复用 `daily_compare_pr` 的日聚合口径，别新造一套 PR 定义。
+- 若 spread 不在合理区间，先核对手算再改，禁止硬凑。
 
 ## 禁止事项（硬约束，不得删除）
 - 不修改 `pv-calc`；不整仓扫描无关目录；单文件 > 400 行先拆分或局部读。

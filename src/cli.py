@@ -21,6 +21,7 @@ from . import config as C
 from . import io_utils as IO
 from . import pipeline as PL
 from . import report as RP
+from . import anomaly as AN
 from . import synth_data as SD
 
 
@@ -76,7 +77,8 @@ def cmd_report(args) -> int:
         inputs=RP.ReportInputs(
             kpis=res["kpis"], metrics=res["metrics"], loss_summary=res["loss_summary"],
             low_pr=res.get("low_pr_diag"), quality=_wind_quality(res),
-            data_quality=res.get("quality"), recoverable=res.get("recoverable"), kind=args.kind))
+            data_quality=res.get("quality"), recoverable=res.get("recoverable"),
+            attribution_frame=AN.attribution_frame(res.get("attribution") or {}), kind=args.kind))
     print(json.dumps({k: str(v) for k, v in paths.items()}, ensure_ascii=False))
     return 0
 
