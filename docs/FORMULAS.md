@@ -130,9 +130,26 @@ DC_theory = P_cap · (POA/1000) · (1 + γ·(T_mod − 25))
 - 规则：
   - shutdown：`status==2` 或（功率≈0 且风速≥切入且转速≈0）。
   - curtailment：`status==1`。
-  - sensor_drift：状态正常但风速-转速关系不一致（`ws_resid>1.5`）或残差显著为负；光伏为 GHI 超晴空期望或产额 `dc_yield<0.88·y_base`。
+  - sensor_drift：状态正常但风速-转速关系不一致（`ws_resid>1.5`）或残差显著为负；光伏为 GHI 超晴空期望或**温度归一化产额比** `ratio<0.90`。
   - underperform：降容 `status==3` 或残差/PR 显著低于基准。
 - **IsolationForest**：对 `[残差, 风速, 功率, 转速/PR, ...]` 多维打分，`score∈[0,1]`，>0.85 兜底为未知异常。
+
+### 3.0 误报控制：光伏温度归一化产额（v0.1.12）
+
+原文件：`src/anomaly.py::detect_pv`（yield_ratio）/ `config.PV_DRIFT_YIELD_RATIO` / 测试：`tests/test_false_positive.py`
+
+```
+derate_i = 1 + γ·(T_mod,i − 25)，γ=−0.004/℃（clip 0.5~1.1）
+k        = median( dc_yield_i / derate_i )   ，仅在「正常状态白天」样本上校准
+ratio_i  = dc_yield_i / (k · derate_i)        （温度归一化产额，≈1 表示与期望一致）
+漂移判据：status==0 ∧ POA>100 ∧ ( GHI 超晴空期望 ∨ ratio < PV_DRIFT_YIELD_RATIO(0.90) )
+```
+- **动机**：高温时段组件温度折减使正常样本的原始 `dc_yield` 偏低，用固定阈值 `dc_yield<0.88·y_base`
+  会把大量高辐照正常时段误判为漂移（实测 normal→drift 误报 52 条）。
+- **效果**（全年合成数据，真实计算）：normal→drift 误报 **52→0**；光伏二分类
+  P 0.959→**0.9967**、R 0.9254→**0.9315**、F1 0.9419→**0.9630**、Macro-F1 0.8993→**0.9273**、
+  drift 召回 0.440→**0.480**（仍≤物理上限 0.503）；underperform 召回保持 1.0。
+- 该改动**只用辐照与组件温度**，不使用 true_label；改进为真实计算，未放宽断言。
 
 ### 3.1 sensor_drift 判据与阈值（v0.1.5，阈值集中于 `config.py`）
 

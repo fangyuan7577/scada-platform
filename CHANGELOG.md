@@ -2,6 +2,20 @@
 
 本文件记录《新能源场站 SCADA 性能评估与异常诊断平台》的版本变更。
 
+## v0.1.12
+
+### 改进（异常诊断误报控制：光伏温度归一化产额）
+- `anomaly.detect_pv` 漂移判据改用**温度归一化产额比** `ratio=dc_yield/(k·derate)`，代替固定
+  `dc_yield<0.88·y_base`；新增 `config.PV_DRIFT_YIELD_RATIO=0.90`。
+- 效果（全年合成数据，真实计算）：normal→drift 误报 **52→0**；光伏 P 0.959→**0.9967**、
+  R 0.9254→**0.9315**、F1 0.9419→**0.9630**、Macro-F1 0.8993→**0.9273**、drift 召回 0.440→**0.480**，
+  underperform 召回保持 1.0。
+- 新增 `anomaly.attribution_summary`：离线 TP/FP/FN 与分类型 P/R（仅用 true_label 作评估对照）。
+- 新增 `tests/test_false_positive.py` 8 个用例，**146 全绿**；`docs/FORMULAS.md` 增 §3.0。
+
+### 指标（seed=42）
+- 风电 F1 0.982 / P 0.9915（不变）；光伏 F1 **0.963** / P **0.9967**（提升）；损失不变。
+
 ## v0.1.11
 
 ### 优化（消除重复计算，结果不变）

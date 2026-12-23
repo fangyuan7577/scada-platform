@@ -212,6 +212,20 @@ def detect_pv(df: pd.DataFrame) -> pd.DataFrame:
     y_base = float(np.nanmedian(dc_yield[normal_day])) if normal_day.sum() > 5 else 0.9
     y_base = max(y_base, 0.5)
 
+    # 温度归一化产额：把产额按组件温度折算到 25℃ 基准，抵消高温折减造成的
+    # "正常但产额偏低"假象（否则高辐照时段正常样本会被误判为漂移）。
+    # ratio = dc_yield / (k · derate)，k 由正常白天样本校准（使中位 ratio≈1）。
+    if "module_temp" in out.columns and normal_day.sum() > 5:
+        tmod = _col(out, "module_temp")
+        derate = np.clip(1.0 + C.PV_TEMP_COEFF * (tmod - C.PV_STC_TEMP), 0.5, 1.1)
+        with np.errstate(invalid="ignore"):
+            k_cal = np.nanmedian(dc_yield[normal_day] / derate[normal_day])
+        k_cal = k_cal if np.isfinite(k_cal) and k_cal > 1e-6 else 1.0
+        with np.errstate(invalid="ignore"):
+            yield_ratio = dc_yield / (k_cal * derate)
+    else:
+        yield_ratio = np.where(np.isfinite(dc_yield), dc_yield / y_base, np.nan)
+
     # IsolationForest
     feat = np.column_stack([pr, poa, ac, ghi_excess, dc_yield, np.where(day_mask, 1.0, 0.0)])
     if_score = _if_scores(feat)
@@ -223,11 +237,12 @@ def detect_pv(df: pd.DataFrame) -> pd.DataFrame:
     # curtailment
     m_curtail = (status == C.STATUS_CURTAIL)
     pred[m_curtail & ~m_shutdown] = "curtailment"
-    # sensor drift：辐照/辐照度传感器正偏（GHI 超晴空期望）或产额正常但 PR 异常
-    #   ghi 缺失时 ghi_excess 恒为 1，不会触发前一条判据，只剩产额判据
+    # sensor drift：辐照/辐照度传感器正偏（GHI 超晴空期望）或产额异常。
+    #   产额判据用「温度归一化产额比 ratio」，而非原始 dc_yield——避免高温时段正常样本被误判。
+    #   ghi 缺失时 ghi_excess 恒为 1，不会触发前一条判据，只剩产额判据。
     m_drift = (((status == C.STATUS_NORMAL) & (poa > C.PV_DAY_POA_MIN) &
                 ((ghi_excess > C.PV_DRIFT_GHI_EXCESS) |
-                 (np.isfinite(dc_yield) & (dc_yield < C.PV_DRIFT_DCY_RATIO * y_base))))
+                 (np.isfinite(yield_ratio) & (yield_ratio < C.PV_DRIFT_YIELD_RATIO))))
                & ~m_shutdown & ~m_curtail)
     pred[m_drift & (pred == "normal")] = "sensor_drift"
     # underperform：降容状态、逆变器效率异常 或 白天 PR 显著低于基准（且未被判漂移）
@@ -258,3 +273,45 @@ def detect(df: pd.DataFrame, kind: str) -> pd.DataFrame:
     if kind == "pv":
         return detect_pv(df)
     raise ValueError(f"未知类型: {kind}")
+
+
+def attribution_summary(detected: pd.DataFrame, true_col: str = "true_label",
+                        pred_col: str = "pred_label") -> dict:
+    """按类统计 TP/FP/FN（**仅离线评估**，用 true_label 作对照，禁止作检测输入）。
+
+    二分类口径：正常 vs 异常（任一非 normal 即异常）。
+    返回 {tp, fp, fn, precision, recall, per_class: {label: {tp, fp, fn, recall, precision}}}。
+    无有效标签（缺列或全 NaN）时返回空 dict。
+    """
+    if detected is None or len(detected) == 0 or true_col not in detected.columns or pred_col not in detected.columns:
+        return {}
+    df = detected[[true_col, pred_col]].dropna()
+    if df.empty:
+        return {}
+    yt = df[true_col].to_numpy(dtype=object)
+    yp = df[pred_col].to_numpy(dtype=object)
+    yt_bin = yt != "normal"
+    yp_bin = yp != "normal"
+    tp = int((yt_bin & yp_bin).sum())
+    fp = int((~yt_bin & yp_bin).sum())
+    fn = int((yt_bin & ~yp_bin).sum())
+    precision = tp / (tp + fp) if (tp + fp) > 0 else 0.0
+    recall = tp / (tp + fn) if (tp + fn) > 0 else 0.0
+
+    per_class = {}
+    for lab in C.LABELS:
+        t = yt == lab
+        p = yp == lab
+        c_tp = int((t & p).sum())
+        c_fp = int((~t & p).sum())
+        c_fn = int((t & ~p).sum())
+        per_class[lab] = {
+            "tp": c_tp, "fp": c_fp, "fn": c_fn,
+            "recall": round(c_tp / (c_tp + c_fn), 4) if (c_tp + c_fn) > 0 else None,
+            "precision": round(c_tp / (c_tp + c_fp), 4) if (c_tp + c_fp) > 0 else None,
+        }
+    return {
+        "tp": tp, "fp": fp, "fn": fn,
+        "precision": round(precision, 4), "recall": round(recall, 4),
+        "per_class": per_class,
+    }

@@ -80,7 +80,8 @@ DEFAULT_PRICE = 0.3949       # 上网电价 元/kWh（售前估算口径，可�
 DRIFT_WS_RESID_MPS = 1.5          # 风速-转速不一致阈值(m/s)：未满发时测量风速高于转速反推风速超过此值判漂移
 DRIFT_UNDERPERF_RATIO = 0.15      # 功率残差显著为负阈值(占额定比例)，低于 -0.15*P_rated 判异常
 # 光伏
-PV_DRIFT_DCY_RATIO = 0.88         # 直流产额(dc/参考)低于 0.88*基准 视为产额异常(漂移)
+PV_DRIFT_YIELD_RATIO = 0.90       # 温度归一化产额比(ratio)低于此值视为产额异常(漂移)，替代原始 dc_yield 固定阈值
+PV_DRIFT_DCY_RATIO = 0.88         # 旧：直流产额相对基准阈值（保留向后兼容/文档，主判据已改用 PV_DRIFT_YIELD_RATIO）
 PV_DRIFT_GHI_EXCESS = 1.12        # 实测辐照超晴空期望 1.12 倍 视为辐照传感器正偏
 PV_UNDER_PR_MARGIN = 0.20         # 白天 PR 低于 基准-0.20 视为欠性能（原 0.15，调至 0.20 降低误报、F1 0.920→0.942）
 PV_UNDER_INV_EFF = 0.85           # 逆变器效率低于 0.85 视为欠性能
