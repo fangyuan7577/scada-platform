@@ -16,20 +16,10 @@ from . import loss_econ as LE
 from . import metrics as M
 
 
-def run_wind_pipeline(df_raw: pd.DataFrame, price: float = C.DEFAULT_PRICE) -> dict:
-    """风电全流程分析。"""
-    df, quality = IO.clean_frame(df_raw, bounds=IO.WIND_BOUNDS)
-    df = IO.fill_missing(df, ["wind_speed", "power_kw", "rotor_rpm", "pitch_deg"], method="interpolate")
-
-    ev = WM.evaluate_wind(df)
-    det = AN.detect_wind(df)
-    metrics = M.evaluate_detection(det, "true_label", "pred_label", labels=C.LABELS)
-    loss_df = LE.compute_wind_loss(det, price=price)
-    loss_sum = LE.loss_summary(loss_df, "wind")
-    by_cat = LE.aggregate_by_category(loss_df)
-    by_day = LE.aggregate_by_period(loss_df, "D")
-    by_month = LE.aggregate_by_period(loss_df, "M")
-
+def _assemble(kind: str, det, quality, ev, metrics, loss_df,
+              cat: str) -> dict:
+    """汇总各模块结果为统一字典（风电/光伏共用）。"""
+    loss_sum = LE.loss_summary(loss_df, cat)
     kpis = dict(ev["summary"])
     kpis.update({
         "记录数": len(det),
@@ -38,11 +28,24 @@ def run_wind_pipeline(df_raw: pd.DataFrame, price: float = C.DEFAULT_PRICE) -> d
         "多分类MacroF1": round(metrics["multiclass"].get("macro_f1", 0.0), 4),
     })
     return {
-        "kind": "wind", "df": det, "quality": quality, "eval": ev,
+        "kind": kind, "df": det, "quality": quality, "eval": ev,
         "metrics": metrics, "loss_df": loss_df, "loss_summary": loss_sum,
-        "loss_by_cat": by_cat, "loss_by_day": by_day, "loss_by_month": by_month,
+        "loss_by_cat": LE.aggregate_by_category(loss_df),
+        "loss_by_day": LE.aggregate_by_period(loss_df, "D"),
+        "loss_by_month": LE.aggregate_by_period(loss_df, "M"),
         "kpis": kpis,
     }
+
+
+def run_wind_pipeline(df_raw: pd.DataFrame, price: float = C.DEFAULT_PRICE) -> dict:
+    """风电全流程分析。"""
+    df, quality = IO.clean_frame(df_raw, bounds=IO.WIND_BOUNDS)
+    df = IO.fill_missing(df, ["wind_speed", "power_kw", "rotor_rpm", "pitch_deg"], method="interpolate")
+    ev = WM.evaluate_wind(df)
+    det = AN.detect_wind(df)
+    metrics = M.evaluate_detection(det, "true_label", "pred_label", labels=C.LABELS)
+    loss_df = LE.compute_wind_loss(det, price=price)
+    return _assemble("wind", det, quality, ev, metrics, loss_df, "wind")
 
 
 def run_pv_pipeline(df_raw: pd.DataFrame, price: float = C.DEFAULT_PRICE) -> dict:
@@ -50,26 +53,8 @@ def run_pv_pipeline(df_raw: pd.DataFrame, price: float = C.DEFAULT_PRICE) -> dic
     df, quality = IO.clean_frame(df_raw, bounds=IO.PV_BOUNDS)
     df = IO.fill_missing(df, ["ghi", "poa", "module_temp", "dc_power_kw", "ac_power_kw"],
                          method="interpolate")
-
     ev = PM.evaluate_pv(df)
     det = AN.detect_pv(df)
     metrics = M.evaluate_detection(det, "true_label", "pred_label", labels=C.LABELS)
     loss_df = LE.compute_pv_loss(det, price=price)
-    loss_sum = LE.loss_summary(loss_df, "pv")
-    by_cat = LE.aggregate_by_category(loss_df)
-    by_day = LE.aggregate_by_period(loss_df, "D")
-    by_month = LE.aggregate_by_period(loss_df, "M")
-
-    kpis = dict(ev["summary"])
-    kpis.update({
-        "记录数": len(det),
-        "异常记录数": int((det["pred_label"] != "normal").sum()),
-        "二分类F1": round(metrics["binary"].get("f1", 0.0), 4),
-        "多分类MacroF1": round(metrics["multiclass"].get("macro_f1", 0.0), 4),
-    })
-    return {
-        "kind": "pv", "df": det, "quality": quality, "eval": ev,
-        "metrics": metrics, "loss_df": loss_df, "loss_summary": loss_sum,
-        "loss_by_cat": by_cat, "loss_by_day": by_day, "loss_by_month": by_month,
-        "kpis": kpis,
-    }
+    return _assemble("pv", det, quality, ev, metrics, loss_df, "pv")

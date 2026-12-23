@@ -8,10 +8,10 @@ from __future__ import annotations
 import html
 from pathlib import Path
 
-import numpy as np
 import pandas as pd
 
 from . import config as C
+from .loss_econ import aggregate_by_category
 
 DISCLAIMER = "合成数据演示 / 售前估算口径，不构成运行考核依据。"
 
@@ -137,7 +137,6 @@ def export_all(df_loss: pd.DataFrame, metrics: dict, loss_summary: dict,
     kpis = kpis or {}
     anomaly_by_cat = None
     if df_loss is not None and not df_loss.empty and "loss_category" in df_loss.columns:
-        from .loss_econ import aggregate_by_category
         anomaly_by_cat = aggregate_by_category(df_loss)
 
     summary_path = export_summary_csv(

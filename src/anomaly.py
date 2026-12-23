@@ -215,9 +215,3 @@ def detect(df: pd.DataFrame, kind: str) -> pd.DataFrame:
     if kind == "pv":
         return detect_pv(df)
     raise ValueError(f"未知类型: {kind}")
-
-
-def evaluate(df_detected: pd.DataFrame) -> dict:
-    """对检测结果与 true_label 对比，返回指标。"""
-    from . import metrics as M
-    return M.evaluate_detection(df_detected, "true_label", "pred_label", labels=C.LABELS)

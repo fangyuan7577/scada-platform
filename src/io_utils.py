@@ -109,18 +109,6 @@ def _id_cols(df: pd.DataFrame) -> list[str]:
     return [c for c in ("turbine_id", "plant_id") if c in df.columns]
 
 
-def load_csv(path, time_col: str = "timestamp", bounds: dict | None = None,
-             kind: str | None = None) -> tuple[pd.DataFrame, QualitySummary]:
-    """从 CSV 读取并清洗。kind 用于选择默认物理边界。"""
-    if bounds is None:
-        if kind == "wind":
-            bounds = WIND_BOUNDS
-        elif kind == "pv":
-            bounds = PV_BOUNDS
-    df = pd.read_csv(path, encoding="utf-8")
-    return clean_frame(df, time_col=time_col, bounds=bounds)
-
-
 def fill_missing(df: pd.DataFrame, cols: list[str], method: str = "interpolate") -> pd.DataFrame:
     """缺失处理：线性插值或前向填充（时间序列）。"""
     out = df.copy()

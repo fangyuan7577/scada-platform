@@ -16,30 +16,25 @@ from . import wind_model as WM
 from . import pv_model as PM
 
 
-def _attribute(pred_labels: np.ndarray) -> np.ndarray:
-    """将预测标签作为损失归因，normal 记为 normal。"""
-    return pred_labels
+def _finalize(df: pd.DataFrame, theo, actual, price: float, label_col: str) -> pd.DataFrame:
+    """写入理论电量、非负损失电量与金额，并按预测标签归因。"""
+    theo = np.where(np.isfinite(theo), theo, 0.0)
+    actual = np.where(np.isfinite(actual), actual, 0.0)
+    loss = np.clip(theo - actual, 0.0, None)
+    df["theoretical_kwh"] = np.round(theo, 3)
+    df["loss_kwh"] = np.round(loss, 3)
+    df["loss_yuan"] = np.round(loss * price, 2)
+    df["loss_category"] = df[label_col] if label_col in df.columns else "normal"
+    return df
 
 
 def compute_wind_loss(df: pd.DataFrame, price: float = C.DEFAULT_PRICE,
                       label_col: str = "pred_label") -> pd.DataFrame:
     """计算风电逐点损失电量与金额。"""
     out = df.copy()
-    ev = WM.evaluate_wind(out)
-    curve = ev["curve"]
+    curve = WM.evaluate_wind(out)["curve"]
     theo = WM.theoretical_power(out["wind_speed"].to_numpy(dtype=float), curve)
-    actual = out["power_kw"].to_numpy(dtype=float)
-    theo = np.where(np.isfinite(theo), theo, 0.0)
-    actual_filled = np.where(np.isfinite(actual), actual, 0.0)
-    loss = np.clip(theo - actual_filled, 0.0, None)
-    out["theoretical_kwh"] = np.round(theo, 3)
-    out["loss_kwh"] = np.round(loss, 3)
-    out["loss_yuan"] = np.round(loss * price, 2)
-    if label_col in out.columns:
-        out["loss_category"] = out[label_col]
-    else:
-        out["loss_category"] = "normal"
-    return out
+    return _finalize(out, theo, out["power_kw"].to_numpy(dtype=float), price, label_col)
 
 
 def compute_pv_loss(df: pd.DataFrame, price: float = C.DEFAULT_PRICE,
@@ -57,16 +52,7 @@ def compute_pv_loss(df: pd.DataFrame, price: float = C.DEFAULT_PRICE,
     normal_day = day & (status == C.STATUS_NORMAL)
     design_pr = float(np.nanmedian(pr[normal_day])) if normal_day.sum() > 5 else 0.8
     design_pr = max(design_pr, 0.5)
-
-    theo = ref * design_pr
-    theo = np.where(np.isfinite(theo), theo, 0.0)
-    actual_filled = np.where(np.isfinite(actual), actual, 0.0)
-    loss = np.clip(theo - actual_filled, 0.0, None)
-    out["theoretical_kwh"] = np.round(theo, 3)
-    out["loss_kwh"] = np.round(loss, 3)
-    out["loss_yuan"] = np.round(loss * price, 2)
-    out["loss_category"] = out[label_col] if label_col in out.columns else "normal"
-    return out
+    return _finalize(out, ref * design_pr, actual, price, label_col)
 
 
 def compute_loss(df: pd.DataFrame, kind: str, price: float = C.DEFAULT_PRICE,

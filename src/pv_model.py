@@ -50,15 +50,6 @@ def add_pr_columns(df: pd.DataFrame, poa_col: str = "poa", ac_col: str = "ac_pow
     return out
 
 
-def theoretical_ac_kwh(df: pd.DataFrame, poa_col: str = "poa") -> np.ndarray:
-    """理论交流发电量（用于对比曲线与损失估算的参考口径）。
-
-    理论 AC = 参考发电量 × 设计 PR（默认取运行样本的中位 PR 作为设计基准）。
-    """
-    ref = reference_energy_kwh(df[poa_col])
-    return ref
-
-
 def daily_pr(df: pd.DataFrame, poa_col: str = "poa", ac_col: str = "ac_power_kw") -> pd.DataFrame:
     """按日聚合 PR = ΣAC / Σ参考发电量。"""
     work = df.copy()

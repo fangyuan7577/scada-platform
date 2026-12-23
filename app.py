@@ -23,9 +23,6 @@ from src import config as C
 from src import synth_data as SD
 from src import io_utils as IO
 from src import wind_model as WM
-from src import pv_model as PM
-from src import anomaly as AN
-from src import loss_econ as LE
 from src import metrics as M
 from src import report as RP
 from src import pipeline as PL
@@ -64,11 +61,10 @@ def to_csv_bytes(df: pd.DataFrame) -> bytes:
     return df.to_csv(index=False).encode("utf-8-sig")
 
 
-def fig_empty(msg: str = "暂无数据"):
-    fig = go.Figure()
-    fig.add_annotation(text=msg, showarrow=False, font=dict(size=16, color="#9ca3af"))
-    fig.update_layout(height=300, xaxis_visible=False, yaxis_visible=False)
-    return fig
+def kpi_row(items):
+    """渲染一行 KPI 指标卡。items: [(label, value), ...]。"""
+    for col, (label, value) in zip(st.columns(len(items)), items):
+        col.metric(label, value)
 
 
 # ----------------------------------------------------------------------
@@ -106,16 +102,13 @@ def sidebar():
 # ----------------------------------------------------------------------
 # Tab1 数据概览
 # ----------------------------------------------------------------------
-def tab_overview(row: dict, kind: str):
+def tab_overview(row: dict):
     st.subheader("数据概览")
     df = row["df"]
     q = row["quality"]
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("记录数", f"{len(df):,}")
-    c2.metric("起始时间", q.time_start[:16] if q.time_start else "-")
-    c3.metric("结束时间", q.time_end[:16] if q.time_end else "-")
     miss = np.mean(list(q.missing_rate.values())) if q.missing_rate else 0.0
-    c4.metric("平均缺失率", f"{miss:.2%}")
+    kpi_row([("记录数", f"{len(df):,}"), ("起始时间", q.time_start[:16] if q.time_start else "-"),
+             ("结束时间", q.time_end[:16] if q.time_end else "-"), ("平均缺失率", f"{miss:.2%}")])
 
     col1, col2 = st.columns(2)
     with col1:
@@ -144,11 +137,9 @@ def tab_wind(row: dict):
     df = row["df"]
     ev = row["eval"]
     s = ev["summary"]
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("容量因子", s.get("容量因子"))
-    c2.metric("等效满发小时", s.get("等效满发小时"))
-    c3.metric("功率曲线 R²", s.get("功率曲线R2"))
-    c4.metric("总发电量 (MWh)", round(s.get("总发电量_kWh", 0) / 1000, 1))
+    kpi_row([("容量因子", s.get("容量因子")), ("等效满发小时", s.get("等效满发小时")),
+             ("功率曲线 R²", s.get("功率曲线R2")),
+             ("总发电量 (MWh)", round(s.get("总发电量_kWh", 0) / 1000, 1))])
 
     col1, col2 = st.columns(2)
     with col1:
@@ -216,11 +207,9 @@ def tab_pv(row: dict):
     st.subheader("光伏性能评估")
     ev = row["eval"]
     s = ev["summary"]
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("系统 PR", s.get("系统PR"))
-    c2.metric("PR 中位数", s.get("PR中位数"))
-    c3.metric("逆变器效率", s.get("逆变器效率均值"))
-    c4.metric("总发电量 (MWh)", round(s.get("总发电量_kWh", 0) / 1000, 1))
+    kpi_row([("系统 PR", s.get("系统PR")), ("PR 中位数", s.get("PR中位数")),
+             ("逆变器效率", s.get("逆变器效率均值")),
+             ("总发电量 (MWh)", round(s.get("总发电量_kWh", 0) / 1000, 1))])
 
     work = ev["work"]
     col1, col2 = st.columns(2)
@@ -262,11 +251,8 @@ def tab_anomaly(row: dict):
     metrics = row["metrics"]
     b = metrics["binary"]
     mc = metrics["multiclass"]
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("二分类 Precision", f"{b.get('precision',0):.3f}")
-    c2.metric("二分类 Recall", f"{b.get('recall',0):.3f}")
-    c3.metric("二分类 F1", f"{b.get('f1',0):.3f}")
-    c4.metric("多分类 Macro-F1", f"{mc.get('macro_f1',0):.3f}")
+    kpi_row([("二分类 Precision", f"{b.get('precision',0):.3f}"), ("二分类 Recall", f"{b.get('recall',0):.3f}"),
+             ("二分类 F1", f"{b.get('f1',0):.3f}"), ("多分类 Macro-F1", f"{mc.get('macro_f1',0):.3f}")])
 
     col1, col2 = st.columns(2)
     with col1:
@@ -305,11 +291,10 @@ def tab_anomaly(row: dict):
 def tab_loss(row: dict):
     st.subheader("损失与经济")
     ls = row["loss_summary"]
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("总损失电量 (MWh)", round(ls.get("总损失电量_kWh", 0) / 1000, 2))
-    c2.metric("总损失金额 (元)", f"{ls.get('总损失金额_元',0):,.0f}")
-    c3.metric("理论发电量 (MWh)", round(ls.get("理论发电量_kWh", 0) / 1000, 2))
-    c4.metric("损失率", f"{ls.get('损失率',0):.2%}")
+    kpi_row([("总损失电量 (MWh)", round(ls.get("总损失电量_kWh", 0) / 1000, 2)),
+             ("总损失金额 (元)", f"{ls.get('总损失金额_元',0):,.0f}"),
+             ("理论发电量 (MWh)", round(ls.get("理论发电量_kWh", 0) / 1000, 2)),
+             ("损失率", f"{ls.get('损失率',0):.2%}")])
 
     col1, col2 = st.columns(2)
     with col1:
@@ -351,7 +336,7 @@ def tab_loss(row: dict):
 # ----------------------------------------------------------------------
 # Tab6 报告导出
 # ----------------------------------------------------------------------
-def tab_report(row: dict, kind: str, kind_cn: str, price: float):
+def tab_report(row: dict, kind: str):
     st.subheader("报告导出")
     st.caption(DISCLAIMER)
     metrics = row["metrics"]
@@ -416,7 +401,7 @@ def main():
     tabs = st.tabs(["📊 数据概览", "🌬 风电评估" if kind == "wind" else "☀ 光伏评估",
                     "🔎 异常诊断", "💰 损失与经济", "📄 报告导出"])
     with tabs[0]:
-        tab_overview(row, kind)
+        tab_overview(row)
     with tabs[1]:
         if kind == "wind":
             tab_wind(row)
@@ -427,7 +412,7 @@ def main():
     with tabs[3]:
         tab_loss(row)
     with tabs[4]:
-        tab_report(row, kind, kind_cn, price)
+        tab_report(row, kind)
 
 
 if __name__ == "__main__":

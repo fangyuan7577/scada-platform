@@ -2,6 +2,16 @@
 
 本文件记录《新能源场站 SCADA 性能评估与异常诊断平台》的版本变更。
 
+## v0.1.2
+
+### 变更（代码瘦身，功能不变）
+- 移除未使用导入：`src/report.py` 的 `numpy`、`app.py` 的 `pv_model/anomaly/loss_econ`。
+- 删除确无调用的死代码：`pv_model.theoretical_ac_kwh`、`io_utils.load_csv`、`loss_econ._attribute`、`anomaly.evaluate`、`app.fig_empty`。
+- 抽取公共逻辑降低重复：`pipeline._assemble`（风电/光伏汇总裁剪）、`loss_econ._finalize`（损失写回）、`app.kpi_row`（KPI 卡渲染）。
+- `report.py` 将 `aggregate_by_category` 提升为模块级导入，去掉函数内局部导入。
+- 移除 `tab_overview` / `tab_report` 冗余参数。
+- 源码总行数 1882 → 1810（-72 行）；pytest 仍 77 全绿，Streamlit 正常启动，异常检测与损失结果与 v0.1.1 完全一致。
+
 ## v0.1.1
 
 ### 变更
