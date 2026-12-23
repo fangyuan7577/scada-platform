@@ -219,9 +219,22 @@ scripts\run_app.bat
 |---|---|
 | `python -m src.synth_data` | 生成 `data/sample_wind.csv`、`data/sample_pv.csv` |
 | `streamlit run app.py` | 六页签看板（含 Tab5 月度损失报表下载） |
-| `pytest -q` | 106 用例，全绿 |
-| `src.pipeline.run_wind_pipeline` / `run_pv_pipeline` | 返回统一字典，含 `monthly_report`（月度损失报表） |
-| `src.report.export_all` | 导出汇总 CSV / 异常清单 CSV / HTML 简报（含月度损失小节） |
+| `pytest -q` | 165+ 用例，全绿 |
+| `src.pipeline.run_wind_pipeline` / `run_pv_pipeline` | 返回统一字典，含 `monthly_report` 与光伏 `low_pr_diag` |
+| `src.report.export_all` | 导出汇总 CSV / 异常清单 CSV / 月度损失 / 低 PR / HTML 简报 |
+| `src.report.export_quality` | 导出数据质量报告 CSV |
+| `src.validate_pv.daily_compare_pr` | 光伏 PR 双口径对标（日聚合偏差） |
+
+## 10.1 Docker 运行
+
+```bash
+docker build -t scada-platform .
+docker run -p 8501:8501 scada-platform
+# 浏览器打开 http://localhost:8501
+```
+
+> 镜像基于 `python:3.11-slim`，内置生成一份合成数据；`.dockerignore` 已排除 `.venv/`、`__pycache__/`、`reports/`。
+> 无 Docker 时可用 `scripts/setup.bat` + `scripts/run_app.bat`（Windows 本地）。
 
 ## 11. 许可
 

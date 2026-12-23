@@ -2,6 +2,19 @@
 
 本文件记录《新能源场站 SCADA 性能评估与异常诊断平台》的版本变更。
 
+## v0.1.16
+
+### 工程化（打包与一键启动可用性校验）
+- 新增 `tests/test_packaging.py` 6 用例（Dockerfile 指令、.dockerignore、requirements 锁定版本、
+  脚本存在且纯 ASCII、setup.bat 版本检查、入口存在；docker 可用时才真构建）。
+- **修复真实问题**：`scripts/*.bat` 原含中文，违反「.bat 必须纯 ASCII」规则（cmd 按 GBK 解析会断行），
+  已全部改写为纯 ASCII；`setup.bat` 增 Python≥3.11 版本检查。
+- README 增「Docker 运行」小节与更新交付物契约表。
+- **171 passed + 1 skipped**（skipped=本机无 docker 的实际构建）。
+
+### 指标（seed=42，未回归）
+- 风电 F1 0.982 / 损失 505,553.0 kWh；光伏 F1 0.963 / 损失 161,330.9 kWh。
+
 ## v0.1.15
 
 ### 新增（数据质量报告）

@@ -1,22 +1,29 @@
 @echo off
-REM 在项目目录内创建 .venv 并安装依赖（依赖装在项目附近，不污染全局环境）
+REM Create project-local .venv and install dependencies (no global pollution).
 setlocal
 set "HERE=%~dp0.."
 pushd "%HERE%"
-echo [1/3] 创建 .venv ...
+REM Check Python major.minor >= 3.11
+python -c "import sys; sys.exit(0 if sys.version_info[:2]>=(3,11) else 1)" 2>nul
+if errorlevel 1 (
+  echo [error] Python 3.11+ required. Current python is too old or missing.
+  popd
+  exit /b 1
+)
+echo [1/3] Creating .venv ...
 if not exist ".venv\Scripts\python.exe" (
   python -m venv .venv || goto :err
 )
-echo [2/3] 安装依赖 ...
+echo [2/3] Installing dependencies ...
 ".venv\Scripts\python.exe" -m pip install --upgrade pip || goto :err
 ".venv\Scripts\python.exe" -m pip install -r requirements.txt || goto :err
-echo [3/3] 生成合成数据 ...
+echo [3/3] Generating synthetic data ...
 ".venv\Scripts\python.exe" -m src.synth_data || goto :err
 echo.
-echo 完成。启动看板:  scripts\run_app.bat
+echo Done. Start dashboard:  scripts\run_app.bat
 popd
 exit /b 0
 :err
-echo [error] 安装失败，请检查网络或 Python 版本（需 3.11+）。
+echo [error] Install failed. Check network or Python version (need 3.11+).
 popd
 exit /b 1

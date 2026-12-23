@@ -1,10 +1,10 @@
 @echo off
-REM 使用项目内 .venv 启动 Streamlit 看板
+REM Start Streamlit dashboard using the project-local .venv
 setlocal
 set "HERE=%~dp0.."
 set "VENV=%HERE%\.venv\Scripts\python.exe"
 if not exist "%VENV%" (
-  echo [err] 未找到 .venv，请先运行 scripts\setup.bat
+  echo [err] .venv not found. Run scripts\setup.bat first.
   exit /b 1
 )
 pushd "%HERE%"
