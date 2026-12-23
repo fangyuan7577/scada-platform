@@ -2,6 +2,19 @@
 
 本文件记录《新能源场站 SCADA 性能评估与异常诊断平台》的版本变更。
 
+## v0.1.18
+
+### 新增（CLI 命令行入口）
+- 新增 `src/cli.py`（argparse，仅标准库）：`synth` / `analyze` / `report` 三个子命令。
+  - `synth --kind wind|pv|all --hours N --out DIR`
+  - `analyze --kind wind|pv --csv PATH [--price P]` 打印 JSON（f1/precision/recall/loss）
+  - `report --kind wind|pv --csv PATH --out DIR [--price P]` 调 pipeline + export_all 导出
+- **复用 `pipeline`/`report`，不复制业务口径**；错误时返回退出码 2 并输出 JSON 错误。
+- 新增 `tests/test_cli.py` 5 用例，**181 passed + 1 skipped**；README 补 CLI 用法。
+
+### 指标（seed=42，未回归）
+- 风电 F1 0.982 / 损失 505,553.0 kWh；光伏 F1 0.963 / 损失 161,330.9 kWh。
+
 ## v0.1.17
 
 ### 新增（看板异常诊断补强）

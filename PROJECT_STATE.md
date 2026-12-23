@@ -13,9 +13,9 @@
 
 | 项 | 值 |
 |---|---|
-| 版本 | `0.1.17`（`src/__init__.py::__version__`） |
+| 版本 | `0.1.18`（`src/__init__.py::__version__`） |
 | 分支 | `main`（本地领先 origin 若干提交，**未 push**，遵守"默认不推送"） |
-| 测试 | **176 passed + 1 skipped**（skip=无 docker 的实际构建），`pytest -q` 全绿 |
+| 测试 | **181 passed + 1 skipped**（skip=无 docker 的实际构建），`pytest -q` 全绿 |
 | 代码规模 | src 约 2500 行 + app.py 约 158 行，单文件均 < 400 行 |
 | 依赖 | 项目内 `.venv/`（pandas 3.1.2 / numpy 2.5.5 / scipy 1.18.1 / scikit-learn 1.10.0 / plotly / streamlit / pytest） |
 | 基线自检 | `compileall src app.py` 通过；中文源码无 `\ufffd` |
@@ -54,61 +54,66 @@ app.py               Streamlit 主流程（侧栏/缓存/编排）
 docs/FORMULAS.md     公式 ↔ 源码 ↔ 测试 对照表
 ```
 
-## 5. 本轮（v0.1.17）做了什么
+## 5. 本轮（v0.1.18）做了什么
+
+- 新增 `src/cli.py`（argparse）：`synth`/`analyze`/`report` 子命令，复用 pipeline/report 不复制口径。
+- 新增 5 测试，**181 passed + 1 skipped**；README 增 CLI 用法。
+
+## 5.1 上一轮（v0.1.17）摘要
 
 - 新增 `metrics.anomaly_by_month`（pred_label×月计数，求和=记录数）；Tab4 增汇总表+异常清单下载。
 - 新增 5 测试，**176 passed + 1 skipped**；FORMULAS §3.2。
 
-## 5.1 上一轮（v0.1.16）摘要
+## 5.2 上一轮（v0.1.16）摘要
 
 - 新增 `tests/test_packaging.py`（Dockerfile/dockerignore/requirements/脚本静态校验）。
 - 修复真实问题：`scripts/*.bat` 含中文违反纯 ASCII 规则，已全部改纯 ASCII；setup.bat 增 Python≥3.11 检查。
 - README 增 Docker 运行小节；**171 passed + 1 skipped**。
 
-## 5.2 上一轮（v0.1.15）摘要
+## 5.3 上一轮（v0.1.15）摘要
 
 - 新增数据质量报告：`quality_csv_frame`/`export_quality`/`quality_html`，HTML 增「数据质量」小节。
 - `data_quality` 参数与风机质量 `quality` 区分；看板 Tab1/Tab6 增质量报告下载；新增 6 测试，**165 全绿**；FORMULAS §5.2。
 
-## 5.3 上一轮（v0.1.14）摘要
+## 5.4 上一轮（v0.1.14）摘要
 
 - `report.export_all` 支持 `low_pr`/`quality`：光伏导出 `low_pr_<kind>.csv`。
 - HTML 增「风机质量与风资源」「低 PR 日诊断」小节，无数据给占位不崩；新增 5 测试，**159 全绿**；FORMULAS §5.1。
 
-## 5.4 上一轮（v0.1.13）摘要
+## 5.5 上一轮（v0.1.13）摘要
 
 - 新增 `wind_model.fit_weibull` / `wind_power_density` / `weibull_theoretical_energy`（Weibull 风资源评估）。
 - `evaluate_wind.summary` 增 Weibull_k/c；Tab2 显示；config 增 AIR_DENSITY_DEFAULT。
 - quad 积分 vs 网格积分偏差≈0.0%（自洽）；新增 8 测试，**154 全绿**；FORMULAS §1.6。
 
-## 5.5 上一轮（v0.1.12）摘要
+## 5.6 上一轮（v0.1.12）摘要
 
 - 光伏漂移判据改温度归一化产额比（`ratio<0.90`），normal→drift 误报 52→0；
   光伏 P 0.9967 / F1 0.963 / MacroF1 0.927 / driftR 0.480（均提升），underR 仍 1.0。
 - 新增 `anomaly.attribution_summary`（离线 TP/FP/FN）；新增 8 测试，**146 全绿**。
 - 更新 FORMULAS §3.0 / CHANGELOG / 版本 0.1.12。
 
-## 5.6 上三轮（v0.1.9 / 0.1.10 / 0.1.11）摘要
+## 5.7 上三轮（v0.1.9 / 0.1.10 / 0.1.11）摘要
 
 - v0.1.9：风电 `bin_quality`（覆盖率分子取有效区间[3,25]）+ Tab2 三个 KPI；127 测试。
 - v0.1.10：光伏 `low_pr_diagnosis`（逆变器效率低/低辐照/疑似欠性能归因）+ Tab3 表；134 测试。
 - v0.1.11：`detect_wind`/`compute_wind_loss` 支持复用 `ev`，`evaluate_wind` 调用 3→1；138 测试。
 
-## 5.7 上一轮（v0.1.8）摘要
+## 5.8 上一轮（v0.1.8）摘要
 
 - 新增 `src/ui_guard.py`（纯函数）：空表/缺列/无有效时间为阻断，样本过少/跨度不足为提示。
 - `app.py` 前置校验 + `run_analysis` try/except，阻断即提示不分析、异常展开 `st.exception`，不白屏。
 - 空 CSV/无关文件上传场景实测：有明确中文提示、不崩溃；Streamlit 健康 200。
 - `config.py` 增 `MIN_ROWS_WARN`/`MIN_DAYS_WARN`；新增 7 测试，**121 全绿**。
 
-## 5.8 上一轮（v0.1.7）摘要
+## 5.9 上一轮（v0.1.7）摘要
 
 - 新增 `src/validate_pv.py`：光伏 PR 双口径对标（ours=IEC 61724 能量口径；ref=解析期望，不读 AC）。
 - 日聚合偏差 mean_abs_diff=**0.0105**（<0.02 门限）；逐小时 0.0722（噪声放大，仅明细）。
 - 产出 `reports/pv_pr_deviation.csv`；README「8.1 对标验证」偏差表；FORMULAS §7。
 - 新增 8 个测试（含 ref 独立性验证），**114 全绿**。
 
-## 5.9 上一轮（v0.1.6）摘要
+## 5.10 上一轮（v0.1.6）摘要
 
 - 新增 `loss_econ.monthly_loss_report`（月度损失电量/金额/损失率/主因），pipeline 增 `monthly_report` 键。
 - 看板 Tab5 增月度损失报表 + CSV 下载；HTML 简报增「月度损失报表」小节。
@@ -116,7 +121,7 @@ docs/FORMULAS.md     公式 ↔ 源码 ↔ 测试 对照表
 - 新增 6 个测试（月度报表列/求和一致/主因合法/零损月/空输入/HTML 含月度节），**106 全绿**。
 - 更新 FORMULAS 4.1 / CHANGELOG / 版本 0.1.6。
 
-## 5.10 更早（v0.1.5）摘要
+## 5.11 更早（v0.1.5）摘要
 - 风电新增「掩蔽式漂移」判据（状态正常 + 功率≈0 + 风速≥切入 + 转速≈0），drift 召回 0.697→0.800，F1 不变、Macro-F1↑。
 - 光伏欠性能 PR 边距 0.15→0.20，二分类 F1 0.920→0.942、Macro-F1 0.884→0.899。
 - 异常诊断阈值全部移入 `config.py` 常量，便于调参与追溯。
@@ -127,7 +132,7 @@ docs/FORMULAS.md     公式 ↔ 源码 ↔ 测试 对照表
 
 ```powershell
 cd D:\开发空间\scada-platform
-.venv\Scripts\python.exe -m pytest -q                     # 应 176 passed + 1 skipped
+.venv\Scripts\python.exe -m pytest -q                     # 应 181 passed + 1 skipped
 .venv\Scripts\python.exe -m compileall src app.py         # 应 exit 0
 .venv\Scripts\python.exe -m streamlit run app.py          # 看板
 ```

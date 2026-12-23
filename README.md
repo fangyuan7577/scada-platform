@@ -157,6 +157,17 @@ scripts\run_app.bat
 > Windows 下 `scripts\py.bat run -m pytest -q` 可在 `.venv` 中执行任意命令。
 > Linux/macOS 用 `.venv/bin/python` 替换 `.venv\Scripts\python.exe` 即可。
 
+### 6.3 CLI 命令行（无 GUI 环境）
+
+```bash
+.venv/Scripts/python.exe -m src.cli synth   --kind all --hours 8760 --out data
+.venv/Scripts/python.exe -m src.cli analyze --kind wind --csv data/sample_wind.csv
+.venv/Scripts/python.exe -m src.cli report  --kind pv   --csv data/sample_pv.csv --out reports
+```
+- `analyze` 打印 JSON（f1 / precision / recall / loss_kwh / loss_yuan）。
+- `report` 导出 summary / anomaly / low_pr / html 到指定目录。
+- CLI 复用 `pipeline` 与 `report`，不复制业务口径；失败返回退出码 2。
+
 ---
 
 ## 7. 异常检测评估指标结果（内置合成数据，seed=42）
