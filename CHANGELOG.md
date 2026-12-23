@@ -2,6 +2,19 @@
 
 本文件记录《新能源场站 SCADA 性能评估与异常诊断平台》的版本变更。
 
+## v0.1.20
+
+### 重构（报告参数收敛为 dataclass，向后兼容）
+- 新增 `report.ReportInputs` dataclass：收敛 `export_html_report` / `export_all` 的众多可选参数
+  （kpis/metrics/loss_summary/anomaly_by_cat/monthly_loss/low_pr/quality/data_quality/recoverable/chart_html/kind）。
+- `export_html_report` / `export_all` 支持 `inputs=ReportInputs(...)`；**旧式关键字/位置参数完全兼容**
+  （内部转 dataclass），既有导出测试全部通过、未改断言。
+- `cli.py` / `ui_tabs.py` 调用点改用 dataclass。
+- 新增 `tests/test_report_dataclass.py` 5 用例，**192 passed + 1 skipped**。
+
+### 指标（seed=42，未回归）
+- 风电 F1 0.982 / 损失 505,553.0 kWh；光伏 F1 0.963 / 损失 161,330.9 kWh；HTML 结构不变。
+
 ## v0.1.19
 
 ### 新增（可恢复损失拆分）

@@ -6,6 +6,7 @@ HTML 简报含 KPI、图表摘要（内嵌 Plotly）、免责声明。
 from __future__ import annotations
 
 import html
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import pandas as pd
@@ -122,24 +123,47 @@ def _table_html(df: pd.DataFrame, max_rows: int = 20) -> str:
     return df.head(max_rows).to_html(index=False, border=0, classes="tbl")
 
 
-def export_html_report(path, *, title: str = "新能源场站 SCADA 性能评估简报",
-                       kpis: dict, metrics: dict, loss_summary: dict,
-                       anomaly_by_cat: pd.DataFrame | None = None,
-                       monthly_loss: pd.DataFrame | None = None,
-                       low_pr: pd.DataFrame | None = None,
-                       quality: dict | None = None,
-                       data_quality=None,
-                       recoverable: dict | None = None,
-                       chart_html: str | None = None,
-                       kind: str = "wind") -> Path:
-    """生成 HTML 简报。chart_html 为可选的 Plotly 内嵌 div。
+@dataclass
+class ReportInputs:
+    """报告输入参数打包（收敛 export_html_report/export_all 的众多可选参数）。
 
-    quality      ：风机质量/风资源摘要 dict（仅风电，Weibull k/c 等）。
-    data_quality ：io_utils.QualitySummary 或 as_dict() 结果（数据清洗质量，两类场站都有）。
-    low_pr       ：光伏低 PR 诊断表（仅光伏）。
-    
-    low_pr：光伏低 PR 诊断表（仅光伏有）；quality：风机质量/风资源摘要 dict（仅风电有）。
+    字段与原关键字参数一一对应；旧 kwargs 调用方式仍兼容（内部转本 dataclass）。
     """
+    kpis: dict = field(default_factory=dict)
+    metrics: dict = field(default_factory=dict)
+    loss_summary: dict = field(default_factory=dict)
+    anomaly_by_cat: pd.DataFrame | None = None
+    monthly_loss: pd.DataFrame | None = None
+    low_pr: pd.DataFrame | None = None
+    quality: dict | None = None
+    data_quality: object | None = None
+    recoverable: dict | None = None
+    chart_html: str | None = None
+    kind: str = "wind"
+
+
+def _to_inputs(inputs: ReportInputs | None, kwargs: dict) -> ReportInputs:
+    """把（可选的）dataclass 与旧式 kwargs 合并为 ReportInputs。"""
+    if inputs is not None:
+        return inputs
+    valid = {f for f in ReportInputs.__dataclass_fields__.keys()}
+    return ReportInputs(**{k: v for k, v in kwargs.items() if k in valid and v is not None})
+
+
+def export_html_report(path, *, inputs: ReportInputs | None = None,
+                       title: str = "新能源场站 SCADA 性能评估简报",
+                       **kwargs) -> Path:
+    """生成 HTML 简报。
+
+    推荐用法：`export_html_report(path, inputs=ReportInputs(...))`。
+    兼容旧式：`export_html_report(path, kpis=..., metrics=..., ...)`（内部转 dataclass）。
+    """
+    if inputs is None:
+        inputs = _to_inputs(None, kwargs)
+    kpis, metrics, loss_summary = inputs.kpis, inputs.metrics, inputs.loss_summary
+    anomaly_by_cat, monthly_loss, low_pr = inputs.anomaly_by_cat, inputs.monthly_loss, inputs.low_pr
+    quality, data_quality, recoverable = inputs.quality, inputs.data_quality, inputs.recoverable
+    chart_html, kind = inputs.chart_html, inputs.kind
     p = Path(path)
     ensure_dir(p.parent)
     binary = metrics.get("binary", {}) if metrics else {}
@@ -231,18 +255,31 @@ table.tbl th{{background:#eff6ff;}}
     return p
 
 
-def export_all(df_loss: pd.DataFrame, metrics: dict, loss_summary: dict,
-               out_dir, kind: str = "wind", price: float = C.DEFAULT_PRICE,
+def export_all(df_loss: pd.DataFrame, metrics: dict = None, loss_summary: dict = None,
+               out_dir=None, kind: str = "wind", price: float = C.DEFAULT_PRICE,
                kpis: dict | None = None, chart_html: str | None = None,
                low_pr: pd.DataFrame | None = None,
                quality: dict | None = None,
                data_quality=None,
-               recoverable: dict | None = None) -> dict:
+               recoverable: dict | None = None,
+               inputs: ReportInputs | None = None) -> dict:
     """一次性导出报告，返回路径字典。
 
-    low_pr：光伏低 PR 诊断表（仅光伏传）；quality：风机质量/风资源摘要（仅风电传）；
-    data_quality：数据清洗质量摘要（QualitySummary，两类场站都可传）。
+    推荐：`export_all(df_loss, out_dir=..., inputs=ReportInputs(...))`。
+    兼容旧式：传 metrics/loss_summary/kpis/low_pr/quality/data_quality/recoverable 关键字。
     """
+    if inputs is not None:
+        metrics = inputs.metrics or (metrics or {})
+        loss_summary = inputs.loss_summary or (loss_summary or {})
+        kpis = inputs.kpis or kpis
+        kind = inputs.kind or kind
+        low_pr = inputs.low_pr if inputs.low_pr is not None else low_pr
+        quality = inputs.quality if inputs.quality is not None else quality
+        data_quality = inputs.data_quality if inputs.data_quality is not None else data_quality
+        recoverable = inputs.recoverable if inputs.recoverable is not None else recoverable
+        chart_html = inputs.chart_html if inputs.chart_html is not None else chart_html
+    metrics = metrics or {}
+    loss_summary = loss_summary or {}
     out = ensure_dir(out_dir)
     kpis = kpis or {}
     anomaly_by_cat = None
@@ -263,9 +300,11 @@ def export_all(df_loss: pd.DataFrame, metrics: dict, loss_summary: dict,
     if low_pr is not None and not low_pr.empty:
         paths["low_pr"] = _export_df_csv(low_pr, out / f"low_pr_{kind}.csv")
     html_path = export_html_report(
-        out / f"report_{kind}.html", kpis=kpis, metrics=metrics,
-        loss_summary=loss_summary, anomaly_by_cat=anomaly_by_cat,
-        monthly_loss=monthly_loss, low_pr=low_pr, quality=quality,
-        data_quality=data_quality, recoverable=recoverable, chart_html=chart_html, kind=kind)
+        out / f"report_{kind}.html",
+        inputs=ReportInputs(
+            kpis=kpis, metrics=metrics, loss_summary=loss_summary,
+            anomaly_by_cat=anomaly_by_cat, monthly_loss=monthly_loss, low_pr=low_pr,
+            quality=quality, data_quality=data_quality, recoverable=recoverable,
+            chart_html=chart_html, kind=kind))
     paths["html"] = html_path
     return paths

@@ -72,10 +72,11 @@ def cmd_report(args) -> int:
     df = _read_input(args.csv, args.kind)
     res = (PL.run_wind_pipeline if args.kind == "wind" else PL.run_pv_pipeline)(df, price=args.price)
     paths = RP.export_all(
-        res["loss_df"], res["metrics"], res["loss_summary"], args.out,
-        kind=args.kind, price=args.price, kpis=res["kpis"],
-        low_pr=res.get("low_pr_diag"), quality=_wind_quality(res),
-        data_quality=res.get("quality"))
+        res["loss_df"], out_dir=args.out, kind=args.kind, price=args.price,
+        inputs=RP.ReportInputs(
+            kpis=res["kpis"], metrics=res["metrics"], loss_summary=res["loss_summary"],
+            low_pr=res.get("low_pr_diag"), quality=_wind_quality(res),
+            data_quality=res.get("quality"), recoverable=res.get("recoverable"), kind=args.kind))
     print(json.dumps({k: str(v) for k, v in paths.items()}, ensure_ascii=False))
     return 0
 

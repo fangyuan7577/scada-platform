@@ -352,10 +352,12 @@ def tab_report(row: dict, kind: str):
                            use_container_width=True)
     with c3:
         html = RP.export_html_report(
-            Path("reports") / f"_tmp_{kind}.html", kpis=row["kpis"], metrics=metrics,
-            loss_summary=ls, anomaly_by_cat=row["loss_by_cat"],
-            low_pr=row.get("low_pr_diag"), data_quality=row.get("quality"),
-            quality=_wind_quality(row, kind), recoverable=row.get("recoverable"), kind=kind)
+            Path("reports") / f"_tmp_{kind}.html",
+            inputs=RP.ReportInputs(
+                kpis=row["kpis"], metrics=metrics, loss_summary=ls,
+                anomaly_by_cat=row["loss_by_cat"], low_pr=row.get("low_pr_diag"),
+                data_quality=row.get("quality"), quality=_wind_quality(row, kind),
+                recoverable=row.get("recoverable"), kind=kind))
         st.download_button("⬇ HTML 简报", html.read_bytes(),
                            file_name=f"report_{kind}.html", mime="text/html",
                            use_container_width=True)
