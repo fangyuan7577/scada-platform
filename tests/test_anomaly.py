@@ -140,3 +140,45 @@ def test_evaluate_detection_skips_nan_pred():
     res = M.evaluate_detection(df)
     # 含 NaN 预测的行被剔除，仅保留 2 条有效记录
     assert res["confusion"].to_numpy().sum() == 2
+
+
+# ---------------- 回归：上传数据缺可选列不崩溃 ----------------
+def test_wind_detect_missing_optional_columns():
+    """仅含 wind_speed / power_kw 时不应因缺 rotor_rpm 崩溃。"""
+    df = pd.DataFrame({
+        "timestamp": pd.date_range("2023-01-01", periods=30, freq="h"),
+        "wind_speed": np.linspace(0, 15, 30),
+        "power_kw": np.linspace(0, 1500, 30),
+    })
+    out = AN.detect_wind(df)
+    assert "pred_label" in out.columns
+    assert len(out) == 30
+
+
+def test_wind_detect_missing_required_column():
+    """缺 wind_speed 时优雅返回全 normal，不抛 KeyError。"""
+    df = pd.DataFrame({"timestamp": pd.date_range("2023-01-01", periods=5, freq="h"),
+                       "power_kw": [0, 0, 0, 0, 0]})
+    out = AN.detect_wind(df)
+    assert (out["pred_label"] == "normal").all()
+
+
+def test_pv_detect_missing_optional_columns():
+    """仅含 poa / ac_power_kw（缺 ghi、dc）时不应崩溃。"""
+    df = pd.DataFrame({
+        "timestamp": pd.date_range("2023-01-01", periods=24, freq="h"),
+        "poa": np.linspace(0, 800, 24),
+        "ac_power_kw": np.linspace(0, 600, 24),
+    })
+    out = AN.detect_pv(df)
+    assert "pred_label" in out.columns
+    assert len(out) == 24
+
+
+def test_pv_detect_missing_required_column():
+    """缺 ac_power_kw 时优雅返回全 normal。"""
+    df = pd.DataFrame({"timestamp": pd.date_range("2023-01-01", periods=5, freq="h"),
+                       "poa": [0, 1, 2, 3, 4]})
+    out = AN.detect_pv(df)
+    assert (out["pred_label"] == "normal").all()
+

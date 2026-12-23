@@ -2,6 +2,23 @@
 
 本文件记录《新能源场站 SCADA 性能评估与异常诊断平台》的版本变更。
 
+## v0.1.3
+
+### 修复（上传健壮性，功能与指标不变）
+- **缺可选列崩溃**：上传只含 `wind_speed/power_kw` 的风电或只含 `poa/ac_power_kw` 的光伏 CSV 时，
+  `detect_wind/detect_pv`、`compute_*_loss` 因硬索引 `rotor_rpm`/`ghi`/`dc_power_kw` 抛 `KeyError`。
+  改为安全取列（`_col` / `_safe_col`），缺失时降级并跳过对应判据。
+- **缺必需列静默清空**：`clean_frame` 遇无 `timestamp` 列时静默清空所有行 →
+  改为显式 `ValueError`；新增 `io_utils.validate_schema(df, kind)` 返回缺失必需列。
+- **看板上传无友好报错**：`app.load_csv_bytes` 增加 schema 校验；`sidebar` 捕获异常并在侧栏 `st.error` 提示，不再静默出空表。
+- `wind_model.evaluate_wind` / `pv_model.evaluate_pv` 缺必要列时返回安全空结果，不抛异常。
+- 版本号修正：`__init__.__version__` 由 `0.1.0`（与 CHANGELOG 脱节）对齐到 `0.1.3`。
+- 新增 11 个回归用例（缺列/缺时间列/schema 校验），pytest **88 全绿**，异常检测 F1 与损失结果与 v0.1.2 完全一致。
+
+### 指标（v0.1.3，合成数据 seed=42，锁定版本，与 v0.1.2 一致）
+- 风电：二分类 F1 0.982，多分类 Macro-F1 0.953；损失 505,553.0 kWh。
+- 光伏：二分类 F1 0.920，多分类 Macro-F1 0.884；损失 161,330.9 kWh。
+
 ## v0.1.2
 
 ### 变更（代码瘦身，功能不变）

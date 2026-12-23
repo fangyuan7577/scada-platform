@@ -38,6 +38,9 @@ DISCLAIMER = "合成数据演示 / 售前估算口径，不构成运行考核依
 @st.cache_data(show_spinner=False)
 def load_csv_bytes(raw: bytes, kind: str) -> pd.DataFrame:
     df = pd.read_csv(io.BytesIO(raw), encoding="utf-8")
+    missing = IO.validate_schema(df, kind)
+    if missing:
+        raise ValueError(f"缺少必需列：{', '.join(missing)}")
     bounds = IO.WIND_BOUNDS if kind == "wind" else IO.PV_BOUNDS
     clean, _ = IO.clean_frame(df, bounds=bounds)
     return clean
@@ -87,8 +90,12 @@ def sidebar():
     df = None
     source = None
     if uploaded is not None:
-        df = load_csv_bytes(uploaded.getvalue(), kind)
-        source = f"上传文件：{uploaded.name}"
+        try:
+            df = load_csv_bytes(uploaded.getvalue(), kind)
+            source = f"上传文件：{uploaded.name}"
+        except Exception as exc:  # 解析/校验失败给出明确提示，而不是静默出空表
+            st.sidebar.error(f"上传文件无法解析：{exc}")
+            df = None
     elif use_synth or st.session_state.get(f"synth_{kind}_loaded"):
         df = gen_synth(kind)
         st.session_state[f"synth_{kind}_loaded"] = True

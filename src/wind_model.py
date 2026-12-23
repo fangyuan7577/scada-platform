@@ -94,6 +94,11 @@ def evaluate_wind(df: pd.DataFrame, power_col: str = "power_kw",
     if df is None or len(df) == 0:
         return {"bin_table": pd.DataFrame(), "curve": pd.DataFrame(),
                 "residuals": np.array([]), "summary": {}}
+    # 缺少必要列时返回安全空结果，避免上传残缺数据崩溃
+    if speed_col not in df.columns or power_col not in df.columns:
+        return {"bin_table": pd.DataFrame(), "curve": pd.DataFrame(),
+                "residuals": np.array([]), "theoretical": np.zeros(len(df)),
+                "summary": {}}
 
     op = filter_operating(df, power_col=power_col)
     table = bin_power_curve(op, speed_col=speed_col, power_col=power_col)

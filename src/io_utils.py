@@ -62,6 +62,23 @@ def _coerce_time(df: pd.DataFrame, time_col: str = "timestamp") -> pd.DataFrame:
     return df
 
 
+# 各场站类型的必需 / 可选列
+REQUIRED_COLS = {
+    "wind": ["timestamp", "wind_speed", "power_kw"],
+    "pv": ["timestamp", "poa", "ac_power_kw"],
+}
+
+
+def validate_schema(df: pd.DataFrame, kind: str) -> list[str]:
+    """校验上传数据的列是否满足最低要求。
+
+    返回缺失的必需列列表；为空表示通过。用于看板/脚本给出友好报错，
+    避免「上传错文件 → 静默清洗成空表」这种无提示失败。
+    """
+    required = REQUIRED_COLS.get(kind, ["timestamp"])
+    return [c for c in required if c not in df.columns]
+
+
 def clean_frame(df: pd.DataFrame,
                 time_col: str = "timestamp",
                 bounds: dict | None = None,
@@ -73,6 +90,9 @@ def clean_frame(df: pd.DataFrame,
     summary = QualitySummary()
     if df is None or len(df) == 0:
         return df.copy() if df is not None else pd.DataFrame(), summary
+    # 缺时间列时无法做时序清洗，直接报错而不是静默清空
+    if time_col not in df.columns:
+        raise ValueError(f"缺少时间列 `{time_col}`，无法清洗")
 
     out = _coerce_time(df, time_col)
     out = out.dropna(subset=[time_col]).sort_values(time_col)

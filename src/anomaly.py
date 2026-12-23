@@ -40,6 +40,18 @@ def _interp_curve(x_ref, y_ref, x_query) -> np.ndarray:
     return np.interp(np.asarray(x_query, dtype=float), x_ref, y_ref)
 
 
+def _col(out: pd.DataFrame, name: str, default: float = 0.0) -> np.ndarray:
+    """安全取列：缺失时返回默认值数组，避免上传数据缺列崩溃。"""
+    n = len(out)
+    if name in out.columns:
+        return pd.to_numeric(out[name], errors="coerce").to_numpy(dtype=float)
+    return np.full(n, float(default), dtype=float)
+
+
+def _has_cols(df: pd.DataFrame, *names: str) -> bool:
+    return all(c in df.columns for c in names)
+
+
 def _if_scores(X: np.ndarray, seed: int = C.RANDOM_SEED) -> np.ndarray:
     """IsolationForest 异常分数（越高越异常，归一化到 0~1）。"""
     if X.shape[0] < 10:
@@ -70,10 +82,17 @@ def detect_wind(df: pd.DataFrame) -> pd.DataFrame:
         out["anomaly_score"] = score
         return out
 
-    ws = out["wind_speed"].to_numpy(dtype=float)
-    power = out["power_kw"].to_numpy(dtype=float)
-    rpm = out["rotor_rpm"].to_numpy(dtype=float)
+    # 必要条件：风速与功率。缺失则无法诊断，全部按 normal 返回并给出提示列。
+    if not _has_cols(out, "wind_speed", "power_kw"):
+        out["pred_label"] = pred
+        out["anomaly_score"] = score
+        return out
+
+    ws = _col(out, "wind_speed")
+    power = _col(out, "power_kw")
+    rpm = _col(out, "rotor_rpm")
     status = out["status"].to_numpy() if "status" in out.columns else np.zeros(n, dtype=int)
+    has_rpm = "rotor_rpm" in out.columns
 
     # 1) 拟合理论功率曲线（仅用正常运行样本，不用 true_label）
     ev = WM.evaluate_wind(out)
@@ -83,7 +102,7 @@ def detect_wind(df: pd.DataFrame) -> pd.DataFrame:
     # 风速-转速基准（正常运行样本）：转速反查风速，衡量传感器一致性
     op_mask = (status == C.STATUS_NORMAL) & (power > 0) & (rpm > 1) & (rpm < 16.5)
     ws_resid = np.zeros(n, dtype=float)
-    if op_mask.sum() >= 10:
+    if has_rpm and op_mask.sum() >= 10:
         ws_implied = _interp_curve(rpm[op_mask], ws[op_mask], rpm)
         ws_resid = ws - ws_implied
 
@@ -148,9 +167,15 @@ def detect_pv(df: pd.DataFrame) -> pd.DataFrame:
         out["anomaly_score"] = score
         return out
 
-    poa = out["poa"].to_numpy(dtype=float)
-    ac = out["ac_power_kw"].to_numpy(dtype=float)
-    dc = out["dc_power_kw"].to_numpy(dtype=float)
+    # 必要条件：poa 与 ac_power_kw。缺失则无法诊断，全部按 normal 返回。
+    if not _has_cols(out, "poa", "ac_power_kw"):
+        out["pred_label"] = pred
+        out["anomaly_score"] = score
+        return out
+
+    poa = _col(out, "poa")
+    ac = _col(out, "ac_power_kw")
+    dc = _col(out, "dc_power_kw")
     status = out["inverter_status"].to_numpy() if "inverter_status" in out.columns else np.zeros(n, dtype=int)
 
     work = PM.add_pr_columns(out)
@@ -161,9 +186,14 @@ def detect_pv(df: pd.DataFrame) -> pd.DataFrame:
     with np.errstate(divide="ignore", invalid="ignore"):
         dc_yield = np.where(ref > 1e-6, dc / ref, np.nan)
 
-    cs = expected_clear_sky_ghi(out["timestamp"])
-    ghi = out["ghi"].to_numpy(dtype=float)
-    ghi_excess = np.where(cs > 50, ghi / np.maximum(cs, 1e-6), 1.0)
+    # 辐照传感器偏差只能靠 ghi 判断；缺列时退化为不启用该判据
+    has_ghi = "ghi" in out.columns
+    if has_ghi:
+        cs = expected_clear_sky_ghi(out["timestamp"])
+        ghi = _col(out, "ghi")
+        ghi_excess = np.where(cs > 50, ghi / np.maximum(cs, 1e-6), 1.0)
+    else:
+        ghi_excess = np.ones(n, dtype=float)
 
     # 产额基准：仅状态正常白天样本的中位 dc_yield
     day_mask = (ref > 1e-6) & np.isfinite(pr)
@@ -183,6 +213,7 @@ def detect_pv(df: pd.DataFrame) -> pd.DataFrame:
     m_curtail = (status == C.STATUS_CURTAIL)
     pred[m_curtail & ~m_shutdown] = "curtailment"
     # sensor drift：辐照/辐照度传感器正偏（GHI 超晴空期望）或产额正常但 PR 异常
+    #   ghi 缺失时 ghi_excess 恒为 1，不会触发前一条判据，只剩产额判据
     m_drift = (((status == C.STATUS_NORMAL) & (poa > 100.0) &
                 ((ghi_excess > 1.12) | (np.isfinite(dc_yield) & (dc_yield < 0.88 * y_base))))
                & ~m_shutdown & ~m_curtail)

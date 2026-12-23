@@ -138,3 +138,36 @@ def test_deviation_summary(wind_clean):
     dev = WM.deviation_summary(res["residuals"])
     assert "residual_mean" in dev
     assert 0.0 <= dev["underperform_ratio"] <= 1.0
+
+
+# ---------------- 回归：缺必要列不崩溃 ----------------
+def test_evaluate_wind_missing_columns():
+    df = pd.DataFrame({"timestamp": pd.date_range("2023-01-01", periods=5, freq="h"),
+                       "power_kw": [0, 100, 200, 300, 400]})
+    res = WM.evaluate_wind(df)
+    assert res["bin_table"].empty
+    assert res["summary"] == {}
+
+
+# ---------------- 回归：上传 schema 校验 ----------------
+def test_validate_schema_wind_ok():
+    df = pd.DataFrame({"timestamp": [], "wind_speed": [], "power_kw": []})
+    assert IO.validate_schema(df, "wind") == []
+
+
+def test_validate_schema_wind_missing():
+    df = pd.DataFrame({"timestamp": [], "power_kw": []})
+    assert IO.validate_schema(df, "wind") == ["wind_speed"]
+
+
+def test_validate_schema_pv_missing():
+    df = pd.DataFrame({"timestamp": [], "poa": []})
+    assert IO.validate_schema(df, "pv") == ["ac_power_kw"]
+
+
+def test_clean_frame_missing_time_raises():
+    df = pd.DataFrame({"x": [1, 2, 3]})
+    with pytest.raises(ValueError):
+        IO.clean_frame(df)
+
+

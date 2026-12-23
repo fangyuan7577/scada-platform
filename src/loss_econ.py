@@ -28,22 +28,33 @@ def _finalize(df: pd.DataFrame, theo, actual, price: float, label_col: str) -> p
     return df
 
 
+def _safe_col(df: pd.DataFrame, name: str) -> np.ndarray:
+    """安全取数值列；缺失时返回全 0 数组，避免残缺上传数据崩溃。"""
+    if name in df.columns:
+        return pd.to_numeric(df[name], errors="coerce").to_numpy(dtype=float)
+    return np.zeros(len(df), dtype=float)
+
+
 def compute_wind_loss(df: pd.DataFrame, price: float = C.DEFAULT_PRICE,
                       label_col: str = "pred_label") -> pd.DataFrame:
-    """计算风电逐点损失电量与金额。"""
+    """计算风电逐点损失电量与金额。缺必要列时损失按 0 处理。"""
     out = df.copy()
+    if "wind_speed" not in out.columns or "power_kw" not in out.columns:
+        return _finalize(out, np.zeros(len(out)), np.zeros(len(out)), price, label_col)
     curve = WM.evaluate_wind(out)["curve"]
-    theo = WM.theoretical_power(out["wind_speed"].to_numpy(dtype=float), curve)
-    return _finalize(out, theo, out["power_kw"].to_numpy(dtype=float), price, label_col)
+    theo = WM.theoretical_power(_safe_col(out, "wind_speed"), curve)
+    return _finalize(out, theo, _safe_col(out, "power_kw"), price, label_col)
 
 
 def compute_pv_loss(df: pd.DataFrame, price: float = C.DEFAULT_PRICE,
                     label_col: str = "pred_label") -> pd.DataFrame:
-    """计算光伏逐点损失电量与金额。"""
+    """计算光伏逐点损失电量与金额。缺必要列时损失按 0 处理。"""
     out = df.copy()
+    if "poa" not in out.columns or "ac_power_kw" not in out.columns:
+        return _finalize(out, np.zeros(len(out)), np.zeros(len(out)), price, label_col)
     work = PM.add_pr_columns(out)
     ref = work["ref_kwh"].to_numpy(dtype=float)
-    actual = out["ac_power_kw"].to_numpy(dtype=float)
+    actual = _safe_col(out, "ac_power_kw")
 
     # 设计 PR：正常白天样本中位 PR
     pr = work["pr"].to_numpy(dtype=float)

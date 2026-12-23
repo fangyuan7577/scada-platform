@@ -80,6 +80,10 @@ def evaluate_pv(df: pd.DataFrame, poa_col: str = "poa", ac_col: str = "ac_power_
     if df is None or len(df) == 0:
         return {"daily_pr": pd.DataFrame(), "monthly_pr": pd.DataFrame(),
                 "pr_series": np.array([]), "summary": {}}
+    # 缺少必要列时返回安全空结果，避免上传残缺数据崩溃
+    if poa_col not in df.columns or ac_col not in df.columns:
+        return {"daily_pr": pd.DataFrame(), "monthly_pr": pd.DataFrame(),
+                "pr_series": np.array([]), "summary": {}, "work": df.copy()}
 
     work = add_pr_columns(df, poa_col=poa_col, ac_col=ac_col, dc_col=dc_col)
     day = daily_pr(work, poa_col=poa_col, ac_col=ac_col)

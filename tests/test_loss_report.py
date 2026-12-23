@@ -146,3 +146,17 @@ def test_aggregate_by_period_drops_nat():
 def test_aggregate_empty_returns_columns():
     out = LE.aggregate_by_period(pd.DataFrame(), "D")
     assert list(out.columns) == ["period", "loss_kwh", "loss_yuan"]
+
+
+# ---------------- 回归：残缺上传数据不崩溃 ----------------
+def test_wind_loss_missing_columns_no_crash():
+    df = pd.DataFrame({"timestamp": pd.date_range("2023-01-01", periods=5, freq="h")})
+    out = LE.compute_wind_loss(df)
+    assert (out["loss_kwh"] == 0).all()
+
+
+def test_pv_loss_missing_columns_no_crash():
+    df = pd.DataFrame({"timestamp": pd.date_range("2023-01-01", periods=5, freq="h")})
+    out = LE.compute_pv_loss(df)
+    assert (out["loss_kwh"] == 0).all()
+
