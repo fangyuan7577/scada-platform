@@ -43,9 +43,9 @@ def run_wind_pipeline(df_raw: pd.DataFrame, price: float = C.DEFAULT_PRICE) -> d
     df, quality = IO.clean_frame(df_raw, bounds=IO.WIND_BOUNDS)
     df = IO.fill_missing(df, ["wind_speed", "power_kw", "rotor_rpm", "pitch_deg"], method="interpolate")
     ev = WM.evaluate_wind(df)
-    det = AN.detect_wind(df)
+    det = AN.detect_wind(df, ev=ev)                       # 复用 ev，避免重复拟合曲线
     metrics = M.evaluate_detection(det, "true_label", "pred_label", labels=C.LABELS)
-    loss_df = LE.compute_wind_loss(det, price=price)
+    loss_df = LE.compute_wind_loss(det, price=price, ev=ev)  # 复用 ev
     return _assemble("wind", det, quality, ev, metrics, loss_df, "wind")
 
 

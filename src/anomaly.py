@@ -70,8 +70,11 @@ def _if_scores(X: np.ndarray, seed: int = C.RANDOM_SEED) -> np.ndarray:
 # ----------------------------------------------------------------------
 # 风电异常检测
 # ----------------------------------------------------------------------
-def detect_wind(df: pd.DataFrame) -> pd.DataFrame:
-    """风电异常检测，返回含 pred_label / anomaly_score 的副本。"""
+def detect_wind(df: pd.DataFrame, ev: dict | None = None) -> pd.DataFrame:
+    """风电异常检测，返回含 pred_label / anomaly_score 的副本。
+
+    ev：可选，传入已算好的 `wind_model.evaluate_wind(df)` 结果，避免重复拟合曲线。
+    """
     out = df.copy()
     n = len(out)
     pred = np.array(["normal"] * n, dtype=object)
@@ -94,9 +97,9 @@ def detect_wind(df: pd.DataFrame) -> pd.DataFrame:
     status = out["status"].to_numpy() if "status" in out.columns else np.zeros(n, dtype=int)
     has_rpm = "rotor_rpm" in out.columns
 
-    # 1) 拟合理论功率曲线（仅用正常运行样本，不用 true_label）
-    ev = WM.evaluate_wind(out)
-    curve = ev["curve"]
+    # 1) 拟合理论功率曲线（仅用正常运行样本，不用 true_label）；可复用外部已算结果
+    _ev = ev if ev is not None else WM.evaluate_wind(out)
+    curve = _ev["curve"]
     theo = WM.theoretical_power(ws, curve)
     resid = power - theo
     # 风速-转速基准（正常运行样本）：转速反查风速，衡量传感器一致性

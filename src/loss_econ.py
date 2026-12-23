@@ -36,12 +36,15 @@ def _safe_col(df: pd.DataFrame, name: str) -> np.ndarray:
 
 
 def compute_wind_loss(df: pd.DataFrame, price: float = C.DEFAULT_PRICE,
-                      label_col: str = "pred_label") -> pd.DataFrame:
-    """计算风电逐点损失电量与金额。缺必要列时损失按 0 处理。"""
+                      label_col: str = "pred_label", ev: dict | None = None) -> pd.DataFrame:
+    """计算风电逐点损失电量与金额。缺必要列时损失按 0 处理。
+
+    ev：可选，传入已算好的 `wind_model.evaluate_wind(df)`，避免重复拟合曲线。
+    """
     out = df.copy()
     if "wind_speed" not in out.columns or "power_kw" not in out.columns:
         return _finalize(out, np.zeros(len(out)), np.zeros(len(out)), price, label_col)
-    curve = WM.evaluate_wind(out)["curve"]
+    curve = (ev if ev is not None else WM.evaluate_wind(out))["curve"]
     theo = WM.theoretical_power(_safe_col(out, "wind_speed"), curve)
     return _finalize(out, theo, _safe_col(out, "power_kw"), price, label_col)
 

@@ -13,10 +13,10 @@
 
 | 项 | 值 |
 |---|---|
-| 版本 | `0.1.8`（`src/__init__.py::__version__`） |
+| 版本 | `0.1.11`（`src/__init__.py::__version__`） |
 | 分支 | `main`（本地领先 origin 若干提交，**未 push**，遵守"默认不推送"） |
-| 测试 | **121 passed**（无 warning），`pytest -q` 全绿 |
-| 代码规模 | src 约 2130 行 + app.py 约 460 行，单文件均 < 400 行 |
+| 测试 | **138 passed**（无 warning），`pytest -q` 全绿 |
+| 代码规模 | src 约 2400 行 + app.py 约 158 行，单文件均 < 400 行 |
 | 依赖 | 项目内 `.venv/`（pandas 3.1.2 / numpy 2.5.5 / scipy 1.18.1 / scikit-learn 1.10.0 / plotly / streamlit / pytest） |
 | 基线自检 | `compileall src app.py` 通过；中文源码无 `\ufffd` |
 
@@ -41,29 +41,40 @@ src/io_utils.py      清洗、物理越限、质量摘要、validate_schema、re
 src/metrics.py       容量因子/等效满发/PR/二分类与多分类指标/混淆
 src/wind_model.py    IEC 0.5m/s 分箱、理论曲线、残差、评估
 src/pv_model.py      参考发电量、PR、日/月 PR、逆变器效率
-src/anomaly.py       规则 + IsolationForest；禁 true_label 作特征
+src/anomaly.py       规则 + IsolationForest；禁 true_label 作特征；detect_wind 支持传入预计算 ev
 src/loss_econ.py     非负损失、按类型归因、日/月汇总、monthly_loss_report（月度报表）、电价折算
 src/report.py        汇总 CSV / 异常清单 CSV / HTML 简报
-src/pipeline.py      端到端编排（_assemble 复用）
-app.py               Streamlit 六页签看板
+src/pipeline.py      端到端编排（_assemble 复用；wind 复用单次 evaluate_wind）
+src/ui_guard.py      看板输入校验（纯函数）
+src/ui_tabs.py       六页签渲染（从 app.py 抽出）
+src/validate_pv.py   光伏 PR 双口径对标
+src/wind_model.py    IEC 分箱 + bin_quality 分箱质量诊断
+src/pv_model.py      PR + low_pr_diagnosis 低 PR 日归因
+app.py               Streamlit 主流程（侧栏/缓存/编排）
 docs/FORMULAS.md     公式 ↔ 源码 ↔ 测试 对照表
 ```
 
-## 5. 本轮（v0.1.8）做了什么
+## 5. 本轮连跑三轮（v0.1.9 / 0.1.10 / 0.1.11）
+
+- v0.1.9：风电 `bin_quality`（覆盖率分子取有效区间[3,25]）+ Tab2 三个 KPI；127 测试。
+- v0.1.10：光伏 `low_pr_diagnosis`（逆变器效率低/低辐照/疑似欠性能归因）+ Tab3 表；134 测试。
+- v0.1.11：`detect_wind`/`compute_wind_loss` 支持复用 `ev`，`evaluate_wind` 调用 3→1；138 测试。
+
+## 5.1 上一轮（v0.1.8）摘要
 
 - 新增 `src/ui_guard.py`（纯函数）：空表/缺列/无有效时间为阻断，样本过少/跨度不足为提示。
 - `app.py` 前置校验 + `run_analysis` try/except，阻断即提示不分析、异常展开 `st.exception`，不白屏。
 - 空 CSV/无关文件上传场景实测：有明确中文提示、不崩溃；Streamlit 健康 200。
 - `config.py` 增 `MIN_ROWS_WARN`/`MIN_DAYS_WARN`；新增 7 测试，**121 全绿**。
 
-## 5.1 上一轮（v0.1.7）摘要
+## 5.2 上一轮（v0.1.7）摘要
 
 - 新增 `src/validate_pv.py`：光伏 PR 双口径对标（ours=IEC 61724 能量口径；ref=解析期望，不读 AC）。
 - 日聚合偏差 mean_abs_diff=**0.0105**（<0.02 门限）；逐小时 0.0722（噪声放大，仅明细）。
 - 产出 `reports/pv_pr_deviation.csv`；README「8.1 对标验证」偏差表；FORMULAS §7。
 - 新增 8 个测试（含 ref 独立性验证），**114 全绿**。
 
-## 5.2 上一轮（v0.1.6）摘要
+## 5.3 上一轮（v0.1.6）摘要
 
 - 新增 `loss_econ.monthly_loss_report`（月度损失电量/金额/损失率/主因），pipeline 增 `monthly_report` 键。
 - 看板 Tab5 增月度损失报表 + CSV 下载；HTML 简报增「月度损失报表」小节。
@@ -71,7 +82,7 @@ docs/FORMULAS.md     公式 ↔ 源码 ↔ 测试 对照表
 - 新增 6 个测试（月度报表列/求和一致/主因合法/零损月/空输入/HTML 含月度节），**106 全绿**。
 - 更新 FORMULAS 4.1 / CHANGELOG / 版本 0.1.6。
 
-## 5.3 更早（v0.1.5）摘要
+## 5.4 更早（v0.1.5）摘要
 - 风电新增「掩蔽式漂移」判据（状态正常 + 功率≈0 + 风速≥切入 + 转速≈0），drift 召回 0.697→0.800，F1 不变、Macro-F1↑。
 - 光伏欠性能 PR 边距 0.15→0.20，二分类 F1 0.920→0.942、Macro-F1 0.884→0.899。
 - 异常诊断阈值全部移入 `config.py` 常量，便于调参与追溯。
@@ -82,7 +93,7 @@ docs/FORMULAS.md     公式 ↔ 源码 ↔ 测试 对照表
 
 ```powershell
 cd D:\开发空间\scada-platform
-.venv\Scripts\python.exe -m pytest -q                     # 应 121 passed
+.venv\Scripts\python.exe -m pytest -q                     # 应 138 passed
 .venv\Scripts\python.exe -m compileall src app.py         # 应 exit 0
 .venv\Scripts\python.exe -m streamlit run app.py          # 看板
 ```

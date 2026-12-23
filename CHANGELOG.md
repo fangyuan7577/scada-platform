@@ -2,6 +2,20 @@
 
 本文件记录《新能源场站 SCADA 性能评估与异常诊断平台》的版本变更。
 
+## v0.1.11
+
+### 优化（消除重复计算，结果不变）
+- `anomaly.detect_wind(df, ev=None)` 与 `loss_econ.compute_wind_loss(..., ev=None)` 新增可选参数 `ev`，
+  可复用已算好的 `wind_model.evaluate_wind` 结果。
+- `pipeline.run_wind_pipeline` 传入同一 `ev`：`evaluate_wind` 调用次数 **3 → 1**，理论曲线不再重复拟合。
+- 等价性测试保证：传/不传 `ev` 的 `pred_label`、`anomaly_score`、`loss_kwh` 完全一致；
+  F1 0.982、损失 505,553.0 kWh 不变。
+- 新增 `tests/test_performance.py` 4 个用例（等价性 ×2、去重计数、指标下限），**138 全绿**。
+- 说明：光伏侧重复集中在 `IsolationForest`（真实计算，非重复），未强行缓存；风电线曲线拟合重复已消除。
+
+### 指标（seed=42，未回归）
+- 风电 F1 0.982 / 损失 505,553.0 kWh；光伏 F1 0.942 / 损失 161,330.9 kWh。
+
 ## v0.1.10
 
 ### 新增（光伏低 PR 诊断增强）
