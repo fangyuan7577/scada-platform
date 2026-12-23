@@ -15,6 +15,57 @@ from .loss_econ import aggregate_by_category, monthly_loss_report
 
 DISCLAIMER = "合成数据演示 / 售前估算口径，不构成运行考核依据。"
 
+QUALITY_COLUMNS = ["指标", "值"]
+
+
+def quality_csv_frame(quality) -> pd.DataFrame:
+    """把 QualitySummary（或 as_dict() 结果）规整为两列质量报告表。
+
+    列：指标 / 值。缺失率展开为「缺失率:字段名」独立行，便于 CSV 阅读。
+    """
+    if quality is None:
+        return pd.DataFrame(columns=QUALITY_COLUMNS)
+    d = quality.as_dict() if hasattr(quality, "as_dict") else dict(quality)
+    rows = [
+        {"指标": "记录数", "值": d.get("记录数")},
+        {"指标": "起始时间", "值": d.get("起始时间")},
+        {"指标": "结束时间", "值": d.get("结束时间")},
+        {"指标": "重复行", "值": d.get("重复行")},
+        {"指标": "越限置NaN数", "值": d.get("越限置NaN数")},
+    ]
+    miss = d.get("缺失率") or {}
+    for k, v in miss.items():
+        rows.append({"指标": f"缺失率:{k}", "值": v})
+    status = d.get("状态计数") or {}
+    if status:
+        for k, v in status.items():
+            rows.append({"指标": f"状态计数:{k}", "值": v})
+    else:
+        rows.append({"指标": "状态计数", "值": "无状态字段"})
+    return pd.DataFrame(rows, columns=QUALITY_COLUMNS)
+
+
+def export_quality(df: pd.DataFrame, quality, path) -> Path:
+    """导出数据质量报告 CSV（两列：指标/值）。"""
+    p = Path(path)
+    ensure_dir(p.parent)
+    frame = quality_csv_frame(quality)
+    # 附带数据行数（来自 df）以便核对
+    if df is not None:
+        frame = pd.concat([frame, pd.DataFrame([{"指标": "数据行数(df)", "值": len(df)}])],
+                          ignore_index=True)
+    frame.to_csv(p, index=False, encoding="utf-8-sig")
+    return p
+
+
+def quality_html(quality) -> str:
+    """生成数据质量 HTML 片段（缺失率表 + 概览指标）；无数据给占位。"""
+    frame = quality_csv_frame(quality)
+    if frame.empty:
+        return "<p>（无数据质量信息）</p>"
+    return _table_html(frame, max_rows=60)
+
+
 
 def ensure_dir(path) -> Path:
     p = Path(path)
@@ -77,10 +128,15 @@ def export_html_report(path, *, title: str = "新能源场站 SCADA 性能评估
                        monthly_loss: pd.DataFrame | None = None,
                        low_pr: pd.DataFrame | None = None,
                        quality: dict | None = None,
+                       data_quality=None,
                        chart_html: str | None = None,
                        kind: str = "wind") -> Path:
     """生成 HTML 简报。chart_html 为可选的 Plotly 内嵌 div。
 
+    quality      ：风机质量/风资源摘要 dict（仅风电，Weibull k/c 等）。
+    data_quality ：io_utils.QualitySummary 或 as_dict() 结果（数据清洗质量，两类场站都有）。
+    low_pr       ：光伏低 PR 诊断表（仅光伏）。
+    
     low_pr：光伏低 PR 诊断表（仅光伏有）；quality：风机质量/风资源摘要 dict（仅风电有）。
     """
     p = Path(path)
@@ -101,6 +157,8 @@ def export_html_report(path, *, title: str = "新能源场站 SCADA 性能评估
         qual_html = "<p>（无风机质量数据）</p>"
     # 低 PR 诊断小节（仅光伏），无 low_pr 时给占位
     low_pr_html = _table_html(low_pr, max_rows=20)
+    # 数据质量小节
+    qual_section = quality_html(data_quality) if data_quality is not None else "<p>（无数据质量信息）</p>"
 
     body = f"""<!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="utf-8">
@@ -125,6 +183,9 @@ table.tbl th{{background:#eff6ff;}}
 
 <h2>一、关键指标 (KPI)</h2>
 {_kpi_html(kpis)}
+
+<h2>一之二、数据质量</h2>
+{qual_section}
 
 <h2>二、异常检测评估</h2>
 <div class="metric">二分类 Precision：{binary.get('precision', 0):.4f}</div>
@@ -164,10 +225,12 @@ def export_all(df_loss: pd.DataFrame, metrics: dict, loss_summary: dict,
                out_dir, kind: str = "wind", price: float = C.DEFAULT_PRICE,
                kpis: dict | None = None, chart_html: str | None = None,
                low_pr: pd.DataFrame | None = None,
-               quality: dict | None = None) -> dict:
+               quality: dict | None = None,
+               data_quality=None) -> dict:
     """一次性导出报告，返回路径字典。
 
-    low_pr：光伏低 PR 诊断表（仅光伏传）；quality：风机质量/风资源摘要（仅风电传）。
+    low_pr：光伏低 PR 诊断表（仅光伏传）；quality：风机质量/风资源摘要（仅风电传）；
+    data_quality：数据清洗质量摘要（QualitySummary，两类场站都可传）。
     """
     out = ensure_dir(out_dir)
     kpis = kpis or {}
@@ -192,6 +255,6 @@ def export_all(df_loss: pd.DataFrame, metrics: dict, loss_summary: dict,
         out / f"report_{kind}.html", kpis=kpis, metrics=metrics,
         loss_summary=loss_summary, anomaly_by_cat=anomaly_by_cat,
         monthly_loss=monthly_loss, low_pr=low_pr, quality=quality,
-        chart_html=chart_html, kind=kind)
+        data_quality=data_quality, chart_html=chart_html, kind=kind)
     paths["html"] = html_path
     return paths

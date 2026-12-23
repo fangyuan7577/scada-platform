@@ -57,6 +57,11 @@ def tab_overview(row: dict):
             st.info("无状态字段")
     st.markdown("**数据质量摘要**")
     st.json(q.as_dict())
+    # 质量报告下载
+    qframe = RP.quality_csv_frame(q)
+    if not qframe.empty:
+        st.download_button("⬇ 下载数据质量报告 CSV", to_csv_bytes(qframe),
+                           file_name=f"quality_{row.get('kind', 'data')}.csv", mime="text/csv")
 
 
 # ----------------------------------------------------------------------
@@ -295,6 +300,15 @@ def tab_loss(row: dict):
 # ----------------------------------------------------------------------
 # Tab6 报告导出
 # ----------------------------------------------------------------------
+def _wind_quality(row: dict, kind: str) -> dict | None:
+    """风电返回风机质量/风资源摘要（Weibull k/c、分箱覆盖率）；光伏返回 None。"""
+    if kind != "wind":
+        return None
+    s = row.get("eval", {}).get("summary", {})
+    keys = ["Weibull_k", "Weibull_c", "分箱覆盖率", "低样本箱数", "空箱数"]
+    return {k: s.get(k) for k in keys if k in s}
+
+
 def tab_report(row: dict, kind: str):
     st.subheader("报告导出")
     st.caption(DISCLAIMER)
@@ -305,6 +319,8 @@ def tab_report(row: dict, kind: str):
     anomaly_df = row["loss_df"]
     if "pred_label" in anomaly_df.columns:
         anomaly_df = anomaly_df[anomaly_df["pred_label"] != "normal"]
+
+    quality_df = RP.quality_csv_frame(row.get("quality"))
 
     c1, c2, c3 = st.columns(3)
     with c1:
@@ -318,10 +334,15 @@ def tab_report(row: dict, kind: str):
     with c3:
         html = RP.export_html_report(
             Path("reports") / f"_tmp_{kind}.html", kpis=row["kpis"], metrics=metrics,
-            loss_summary=ls, anomaly_by_cat=row["loss_by_cat"], kind=kind)
+            loss_summary=ls, anomaly_by_cat=row["loss_by_cat"],
+            low_pr=row.get("low_pr_diag"), data_quality=row.get("quality"),
+            quality=_wind_quality(row, kind), kind=kind)
         st.download_button("⬇ HTML 简报", html.read_bytes(),
                            file_name=f"report_{kind}.html", mime="text/html",
                            use_container_width=True)
+    if not quality_df.empty:
+        st.download_button("⬇ 数据质量报告 CSV", to_csv_bytes(quality_df),
+                           file_name=f"quality_{kind}.csv", mime="text/csv")
 
     st.markdown("**汇总预览**")
     st.dataframe(summary_df, use_container_width=True, hide_index=True)

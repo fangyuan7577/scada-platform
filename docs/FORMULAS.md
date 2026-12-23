@@ -241,6 +241,13 @@ C_i = L_i · price                             （元）
 - 所有表格经 `_table_html` 转义渲染，禁止 `\ufffd`。
 - 测试：`tests/test_report_integration.py`（low_pr CSV、quality 小节、low_pr 小节、无数据安全、编码）。
 
+### 5.2 数据质量报告（v0.1.15）
+- `quality_csv_frame(quality)`：`QualitySummary` → 「指标/值」两列；缺失率展开为 `缺失率:<字段>`，
+  状态分布展开为 `状态计数:<码>`，无状态字段则记「无状态字段」。
+- `export_quality(df, quality, path)`：导出 UTF-8-SIG CSV，附「数据行数(df)」核对行。
+- HTML 简报新增「一之二、数据质量」小节（缺失率表）；用 `data_quality` 参数（区别于 `quality`=风机质量 dict）。
+- 测试：`tests/test_quality_report.py`（列结构、CSV 导出、HTML 片段、空安全、无状态字段）。
+
 ---
 
 ## 6. 数据接入（非公式，口径说明）

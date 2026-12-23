@@ -2,6 +2,21 @@
 
 本文件记录《新能源场站 SCADA 性能评估与异常诊断平台》的版本变更。
 
+## v0.1.15
+
+### 新增（数据质量报告）
+- 新增 `report.quality_csv_frame(quality)`：把 `QualitySummary` 规整为「指标/值」两列
+  （含缺失率逐字段、状态分布、重复/越限，无状态字段时标注"无状态字段"）。
+- 新增 `report.export_quality(df, quality, path)`：导出质量报告 CSV。
+- 新增 `report.quality_html(quality)`：HTML 数据质量片段；简报增「一之二、数据质量」小节。
+- 新增 `export_html_report(..., data_quality=None)` / `export_all(..., data_quality=None)` 参数
+  （与既有 `quality`=风机质量 dict 区分，避免语义冲突）。
+- 看板 Tab1 / Tab6 增「数据质量报告 CSV」下载。
+- 新增 `tests/test_quality_report.py` 6 用例，**165 全绿**；`docs/FORMULAS.md` §5 补说明。
+
+### 指标（seed=42，未回归）
+- 风电 F1 0.982 / 损失 505,553.0 kWh；光伏 F1 0.963 / 损失 161,330.9 kWh。
+
 ## v0.1.14
 
 ### 新增（报告导出集成诊断能力）
