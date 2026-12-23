@@ -179,3 +179,55 @@ def loss_summary(df_loss: pd.DataFrame, kind: str) -> dict:
         "损失率": round(total_loss / total_theo, 4) if total_theo > 0 else 0.0,
         "类型": kind,
     }
+
+
+def recoverable_loss(df_loss: pd.DataFrame) -> dict:
+    """按可控性拆分损失：限电(外部) vs 欠性能/漂移(内部可修复)，口径见 docs/FORMULAS.md §4.2。
+
+    - curtailment_kwh  ：限电损失（外部电网调度，场站不可控）
+    - underperform_kwh ：欠性能损失（设备/运行可修复）
+    - drift_kwh        ：传感器漂移导致的计量/控制偏差（可修复）
+    - other_kwh        ：其余（未归因，含 shutdown 等）
+    - recoverable_kwh / recoverable_yuan = underperform + drift（可修复部分）
+    金额口径：各类按 loss_yuan 同源求和，与既有 loss_summary 一致。
+    """
+    keys = ["curtailment_kwh", "underperform_kwh", "drift_kwh", "other_kwh",
+            "total_kwh"]
+    if df_loss is None or df_loss.empty or "loss_category" not in df_loss.columns:
+        return {k: 0.0 for k in keys + ["curtailment_yuan", "underperform_yuan",
+                                        "drift_yuan", "other_yuan", "total_yuan",
+                                        "recoverable_kwh", "recoverable_yuan"]}
+
+    g = df_loss.groupby("loss_category")
+    kwh = g["loss_kwh"].sum()
+    yuan = g["loss_yuan"].sum()
+
+    def _get(series, key):
+        return float(series.get(key, 0.0))
+
+    cur = _get(kwh, "curtailment")
+    under = _get(kwh, "underperform")
+    drift = _get(kwh, "sensor_drift")
+    total = float(df_loss["loss_kwh"].sum())
+    other = max(total - cur - under - drift, 0.0)
+
+    cur_y = _get(yuan, "curtailment")
+    under_y = _get(yuan, "underperform")
+    drift_y = _get(yuan, "sensor_drift")
+    total_y = float(df_loss["loss_yuan"].sum())
+    other_y = max(total_y - cur_y - under_y - drift_y, 0.0)
+
+    return {
+        "curtailment_kwh": round(cur, 1),
+        "underperform_kwh": round(under, 1),
+        "drift_kwh": round(drift, 1),
+        "other_kwh": round(other, 1),
+        "total_kwh": round(total, 1),
+        "curtailment_yuan": round(cur_y, 2),
+        "underperform_yuan": round(under_y, 2),
+        "drift_yuan": round(drift_y, 2),
+        "other_yuan": round(other_y, 2),
+        "total_yuan": round(total_y, 2),
+        "recoverable_kwh": round(under + drift, 1),
+        "recoverable_yuan": round(under_y + drift_y, 2),
+    }

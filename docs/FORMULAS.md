@@ -236,6 +236,22 @@ C_i = L_i · price                             （元）
 - 归因不重复：每条记录只有一个 `pred_label`，故按类别求和不会双计。
 - 月度四项小数四舍五入后，月度电量之和与总损失相对误差 < 区区 1e-6 量级（实测约 4e-7），远小于 1% 验收线。
 
+### 4.2 可恢复损失拆分（v0.1.19）
+
+原文件：`src/loss_econ.py::recoverable_loss` / 测试：`tests/test_recoverable.py`
+
+```
+按 loss_category 拆分（电量与金额同源）：
+  curtailment_kwh  = Σ loss_kwh (category=curtailment)     外部（电网调度），场站不可控
+  underperform_kwh = Σ loss_kwh (category=underperform)    内部可修复
+  drift_kwh        = Σ loss_kwh (category=sensor_drift)    内部可修复（计量/控制偏差）
+  other_kwh        = total − 上述三项（含 shutdown 等，兜底非负）
+  recoverable_kwh  = underperform_kwh + drift_kwh           «可挽回»部分
+  金额同法，recoverable_yuan = underperform_yuan + drift_yuan
+```
+- 断言：四类之和 = 总损失（误差<1%）；`recoverable_kwh ≤ total_kwh`。
+- **口径说明**：归因基于 `pred_label`（预测）而非真值，属售前估算；不改动既有总损失计算，只做拆分统计。
+
 ---
 
 ## 5. 报告

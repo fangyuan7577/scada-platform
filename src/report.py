@@ -129,6 +129,7 @@ def export_html_report(path, *, title: str = "新能源场站 SCADA 性能评估
                        low_pr: pd.DataFrame | None = None,
                        quality: dict | None = None,
                        data_quality=None,
+                       recoverable: dict | None = None,
                        chart_html: str | None = None,
                        kind: str = "wind") -> Path:
     """生成 HTML 简报。chart_html 为可选的 Plotly 内嵌 div。
@@ -159,6 +160,14 @@ def export_html_report(path, *, title: str = "新能源场站 SCADA 性能评估
     low_pr_html = _table_html(low_pr, max_rows=20)
     # 数据质量小节
     qual_section = quality_html(data_quality) if data_quality is not None else "<p>（无数据质量信息）</p>"
+    # 可恢复损失一句话摘要
+    if recoverable:
+        recoverable_html = (f"{recoverable.get('recoverable_kwh', 0):,.1f} kWh / "
+                            f"{recoverable.get('recoverable_yuan', 0):,.2f} 元"
+                            f"（其中欠性能 {recoverable.get('underperform_kwh', 0):,.1f} kWh、"
+                            f"漂移 {recoverable.get('drift_kwh', 0):,.1f} kWh）")
+    else:
+        recoverable_html = "（无可恢复损失数据）"
 
     body = f"""<!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="utf-8">
@@ -196,6 +205,7 @@ table.tbl th{{background:#eff6ff;}}
 
 <h2>三、损失与经济</h2>
 {_kpi_html(loss_summary)}
+<p>可恢复损失（欠性能+漂移，内部可修复）：{recoverable_html}</p>
 
 <h2>四、异常损失明细（按类型）</h2>
 {_table_html(anomaly_by_cat)}
@@ -226,7 +236,8 @@ def export_all(df_loss: pd.DataFrame, metrics: dict, loss_summary: dict,
                kpis: dict | None = None, chart_html: str | None = None,
                low_pr: pd.DataFrame | None = None,
                quality: dict | None = None,
-               data_quality=None) -> dict:
+               data_quality=None,
+               recoverable: dict | None = None) -> dict:
     """一次性导出报告，返回路径字典。
 
     low_pr：光伏低 PR 诊断表（仅光伏传）；quality：风机质量/风资源摘要（仅风电传）；
@@ -255,6 +266,6 @@ def export_all(df_loss: pd.DataFrame, metrics: dict, loss_summary: dict,
         out / f"report_{kind}.html", kpis=kpis, metrics=metrics,
         loss_summary=loss_summary, anomaly_by_cat=anomaly_by_cat,
         monthly_loss=monthly_loss, low_pr=low_pr, quality=quality,
-        data_quality=data_quality, chart_html=chart_html, kind=kind)
+        data_quality=data_quality, recoverable=recoverable, chart_html=chart_html, kind=kind)
     paths["html"] = html_path
     return paths

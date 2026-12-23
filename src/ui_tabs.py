@@ -262,6 +262,14 @@ def tab_loss(row: dict):
              ("理论发电量 (MWh)", round(ls.get("理论发电量_kWh", 0) / 1000, 2)),
              ("损失率", f"{ls.get('损失率',0):.2%}")])
 
+    # 可恢复损失（欠性能+漂移，内部可修复）
+    rec = row.get("recoverable") or {}
+    if rec:
+        kpi_row([("可恢复损失电量 (MWh)", round(rec.get("recoverable_kwh", 0) / 1000, 2)),
+                 ("可恢复损失金额 (元)", f"{rec.get('recoverable_yuan', 0):,.0f}"),
+                 ("限电损失 (MWh)", round(rec.get("curtailment_kwh", 0) / 1000, 2)),
+                 ("欠性能损失 (MWh)", round(rec.get("underperform_kwh", 0) / 1000, 2))])
+
     col1, col2 = st.columns(2)
     with col1:
         st.markdown("**按异常类型损失电量**")
@@ -347,7 +355,7 @@ def tab_report(row: dict, kind: str):
             Path("reports") / f"_tmp_{kind}.html", kpis=row["kpis"], metrics=metrics,
             loss_summary=ls, anomaly_by_cat=row["loss_by_cat"],
             low_pr=row.get("low_pr_diag"), data_quality=row.get("quality"),
-            quality=_wind_quality(row, kind), kind=kind)
+            quality=_wind_quality(row, kind), recoverable=row.get("recoverable"), kind=kind)
         st.download_button("⬇ HTML 简报", html.read_bytes(),
                            file_name=f"report_{kind}.html", mime="text/html",
                            use_container_width=True)

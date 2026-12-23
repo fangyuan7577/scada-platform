@@ -2,6 +2,19 @@
 
 本文件记录《新能源场站 SCADA 性能评估与异常诊断平台》的版本变更。
 
+## v0.1.19
+
+### 新增（可恢复损失拆分）
+- 新增 `loss_econ.recoverable_loss(df_loss)`：按可控性拆分损失——限电（外部不可控）vs
+  欠性能/传感器漂移（内部可修复）；输出 `recoverable_kwh / recoverable_yuan`（=欠性能+漂移）。
+- `pipeline` 统一字典增 `recoverable`；看板 Tab5 增「可恢复损失」KPI 组；
+  HTML 简报「损失与经济」增可恢复损失摘要。
+- 断言：四类（限电/欠性能/漂移/其他）电量之和 = 总损失（误差<1%）；可恢复 ≤ 总损失。
+- 新增 `tests/test_recoverable.py` 6 用例，**187 passed + 1 skipped**；`docs/FORMULAS.md` §4.2。
+
+### 指标（seed=42，未回归）
+- 风电总损失 505,553.0 kWh（可恢复约 205,305 kWh）；光伏总损失 161,330.9 kWh。
+
 ## v0.1.18
 
 ### 新增（CLI 命令行入口）
