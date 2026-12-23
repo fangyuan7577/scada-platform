@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
+from scipy import stats
+from scipy.integrate import quad
 
 from . import config as C
 from . import metrics as M
@@ -18,6 +20,69 @@ from . import metrics as M
 def make_bins(step: float = C.WIND_BIN_STEP, max_speed: float = C.WIND_BIN_MAX) -> np.ndarray:
     """生成 0..max_speed 的等距分箱边界。"""
     return np.arange(0.0, max_speed + step, step)
+
+
+# ----------------------------------------------------------------------
+# Weibull 风速分布拟合与风资源评估（口径见 docs/FORMULAS.md §1.6）
+# ----------------------------------------------------------------------
+def fit_weibull(speed) -> dict:
+    """对风速样本拟合 Weibull 分布（两参数），返回 {k, c, mean, n}。
+
+    - 使用 scipy 的 MLE（location 固定为 0）；失败时回退到矩估计。
+    - 样本口径：应传入**原始风速序列**（不做功率/状态筛选），仅剔除 NaN 与负值。
+    """
+    v = np.asarray(speed, dtype=float)
+    v = v[np.isfinite(v) & (v >= 0)]
+    n = int(v.size)
+    if n < 3 or np.allclose(v, v[0]):
+        return {"k": float("nan"), "c": float("nan"), "mean": float(v.mean()) if n else 0.0, "n": n}
+    try:
+        k, _, c = stats.weibull_min.fit(v, floc=0.0)
+    except Exception:
+        # 矩估计回退：c ≈ mean/Γ(1+1/k)，k 由变异系数近似
+        mean = float(v.mean())
+        std = float(v.std())
+        cv = std / mean if mean > 0 else 1.0
+        k = max((cv) ** (-1.086), 0.5)
+        c = mean / max(stats.gamma(1.0 + 1.0 / k), 1e-6)
+    return {"k": round(float(k), 4), "c": round(float(c), 4),
+            "mean": round(float(v.mean()), 4), "n": n}
+
+
+def wind_power_density(speed, air_density: float = C.AIR_DENSITY_DEFAULT) -> float:
+    """风功率密度 (W/m²) = ½·ρ·E[v³]（对给定风速样本直接求三阶矩）。"""
+    v = np.asarray(speed, dtype=float)
+    v = v[np.isfinite(v)]
+    if v.size == 0:
+        return 0.0
+    return float(0.5 * air_density * np.mean(v ** 3))
+
+
+def _power_curve_kw(v, rated_kw: float = C.WIND_RATED_KW) -> np.ndarray:
+    """简化功率曲线（与 synth_data.wind_power_curve 同构），向量化以便积分。"""
+    v = np.asarray(v, dtype=float)
+    out = np.zeros_like(v)
+    ramp = (v >= C.WIND_CUT_IN) & (v < C.WIND_RATED_SPEED)
+    x = (v[ramp] - C.WIND_CUT_IN) / (C.WIND_RATED_SPEED - C.WIND_CUT_IN)
+    out[ramp] = rated_kw * (x ** 3)
+    out[(v >= C.WIND_RATED_SPEED) & (v < C.WIND_CUT_OUT)] = rated_kw
+    return out
+
+
+def weibull_theoretical_energy(k: float, c: float, rated_kw: float = C.WIND_RATED_KW,
+                               hours: float = 8760.0) -> float:
+    """按 Weibull 分布积分功率曲线得到的年理论发电量 (kWh)。
+
+    E = hours · ∫ P(v) · f_weibull(v) dv，积分区间 [v_in, v_out]。
+    """
+    if not np.isfinite(k) or not np.isfinite(c) or c <= 0 or k <= 0:
+        return 0.0
+
+    def integrand(v):
+        return float(_power_curve_kw(np.array([v]), rated_kw)[0]) * stats.weibull_min.pdf(v, k, loc=0, scale=c)
+
+    val, _ = quad(integrand, C.WIND_CUT_IN, C.WIND_CUT_OUT, limit=200)
+    return float(max(val, 0.0) * hours)
 
 
 def add_power_bin(df: pd.DataFrame, speed_col: str = "wind_speed",
@@ -129,6 +194,10 @@ def evaluate_wind(df: pd.DataFrame, power_col: str = "power_kw",
     summary["分箱覆盖率"] = bq["coverage"]
     summary["低样本箱数"] = bq["low_count_bins"]
     summary["空箱数"] = bq["empty_bins"]
+    # Weibull 风速分布拟合（用原始风速序列，不做功率筛选）
+    wf = fit_weibull(df[speed_col].to_numpy(dtype=float))
+    summary["Weibull_k"] = wf["k"]
+    summary["Weibull_c"] = wf["c"]
     return {
         "bin_table": table,
         "curve": curve,

@@ -93,5 +93,6 @@ MIN_DAYS_WARN = 2                 # 时间跨度小于该天数提示「跨度�
 
 # 风电分箱质量（src/wind_model.bin_quality）
 WIND_BIN_MIN_COUNT = 10           # 单箱样本数达此值才算「样本充分」
+AIR_DENSITY_DEFAULT = 1.225       # 标准大气密度 kg/m³（风功率密度用）
 
 __all__ = [name for name in dir() if not name.startswith("_")]

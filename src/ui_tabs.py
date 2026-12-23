@@ -73,7 +73,9 @@ def tab_wind(row: dict):
     # 分箱质量（覆盖率 / 低样本箱），提示功率曲线的样本支撑程度
     kpi_row([("分箱覆盖率", f"{s.get('分箱覆盖率', 0):.0%}"),
              ("低样本箱数", s.get("低样本箱数", 0)),
-             ("空箱数", s.get("空箱数", 0))])
+             ("空箱数", s.get("空箱数", 0)),
+             ("Weibull k", s.get("Weibull_k", "-")),
+             ("Weibull c", s.get("Weibull_c", "-"))])
 
     col1, col2 = st.columns(2)
     with col1:

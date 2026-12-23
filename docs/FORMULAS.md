@@ -55,6 +55,24 @@ E_full = Σ P_i / P_rated   (小时)
 - 实测（全年合成数据）：coverage=1.0（44/44 箱均有样本）、empty_bins=0、low_count_bins=10（约 >18 m/s 尾部）。
 - 该指标**只诊断质量，不改理论曲线算法**（不影响 F1/损失）。
 
+### 1.6 Weibull 风速分布拟合与风资源评估（v0.1.13）
+原文件：`src/wind_model.py::fit_weibull` / `wind_power_density` / `weibull_theoretical_energy`
+测试：`tests/test_weibull.py`
+
+```
+Weibull 两参数: f(v) = (k/c)·(v/c)^(k−1)·exp(−(v/c)^k)
+  k(形状), c(尺度)：scipy weibull_min.fit 的 MLE（loc 固定 0），失败时用矩估计回退
+  样本口径：原始风速序列，仅剔 NaN/负值，**不做功率或状态筛选**（避免截断偏置）
+
+风功率密度(W/m²) = ½·ρ·E[v³]，ρ = AIR_DENSITY_DEFAULT = 1.225 kg/m³
+
+年理论发电量(kWh) = 8760 · ∫_{v_in}^{v_out} P(v)·f(v) dv   （quad 数值积分）
+```
+- `evaluate_wind.summary` 增 `Weibull_k` / `Weibull_c`（向后兼容）。
+- 一致性验证：`quad` 积分与密集网格 `trapezoid` 积分偏差 < 0.01%（实测 0.0%），证明积分实现正确。
+- 实测全年合成数据：k≈1.90、c≈8.53 m/s、风功率密度≈542 W/m²、年理论电量≈5.08 GWh。
+- 口径差异说明：分箱积分是**离散**（按 0.5 m/s 箱），Weibull 积分是**连续**，两者口径不同，故本包以「quad vs 网格」自洽校验，不宣称与分箱法等同。
+
 ### 1.5 功率曲线拟合优度 R²
 原文件：`src/metrics.py::r2_score_np` / 测试：`tests/test_wind.py::test_r2_perfect`
 

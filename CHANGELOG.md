@@ -2,6 +2,21 @@
 
 本文件记录《新能源场站 SCADA 性能评估与异常诊断平台》的版本变更。
 
+## v0.1.13
+
+### 新增（风电 Weibull 风速分布与风资源评估）
+- 新增 `wind_model.fit_weibull(speed)`：MLE 估计 Weibull `k`/`c`（矩估计回退），返回 `{k,c,mean,n}`。
+- 新增 `wind_model.wind_power_density(speed, ρ=1.225)`：风功率密度 ½ρE[v³]（W/m²）。
+- 新增 `wind_model.weibull_theoretical_energy(k,c)`：Weibull 积分得年理论电量；
+  与密集网格积分偏差 <0.01%（实测 0.0%），证明实现自洽。
+- `evaluate_wind.summary` 增 `Weibull_k` / `Weibull_c`（向后兼容）；看板 Tab2 增显示。
+- `config.py` 增 `AIR_DENSITY_DEFAULT=1.225`；新增 `tests/test_weibull.py` 8 用例，**154 全绿**；FORMULAS §1.6。
+- 实测全年合成数据：k≈1.90、c≈8.53 m/s、风功率密度≈542 W/m²、年理论电量≈5.08 GWh。
+- **不改异常检测与损失逻辑**，F1/损失不回归。
+
+### 指标（seed=42，未回归）
+- 风电 F1 0.982 / 损失 505,553.0 kWh；光伏 F1 0.963 / 损失 161,330.9 kWh。
+
 ## v0.1.12
 
 ### 改进（异常诊断误报控制：光伏温度归一化产额）
