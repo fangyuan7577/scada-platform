@@ -233,6 +233,14 @@ C_i = L_i · price                             （元）
 - 汇总 CSV（KPI）、异常清单 CSV（`pred_label!=normal`）、HTML 简报（含免责声明）。
 - 顶部固定注明：**合成数据演示 / 售前估算口径，不构成运行考核依据**。
 
+### 5.1 报告小节与新增导出（v0.1.14）
+- `export_all(..., low_pr=None, quality=None)`：光伏传入 `low_pr` 时额外导出 `low_pr_<kind>.csv`。
+- HTML 简报小节顺序：一 KPI → 二 异常检测 → 三 损失经济 → 四 损失明细 → 五 月度损失报表 →
+  **六 风机质量与风资源（Weibull k/c、分箱覆盖率）** → **七 低 PR 日诊断** → 八 图表摘要。
+- 无对应数据（如风电无 low_pr、光伏无 quality）时输出占位文本，不崩溃、不 KeyError。
+- 所有表格经 `_table_html` 转义渲染，禁止 `\ufffd`。
+- 测试：`tests/test_report_integration.py`（low_pr CSV、quality 小节、low_pr 小节、无数据安全、编码）。
+
 ---
 
 ## 6. 数据接入（非公式，口径说明）

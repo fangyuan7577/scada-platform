@@ -2,6 +2,18 @@
 
 本文件记录《新能源场站 SCADA 性能评估与异常诊断平台》的版本变更。
 
+## v0.1.14
+
+### 新增（报告导出集成诊断能力）
+- `report.export_all` 新增可选 `low_pr` / `quality` 参数：光伏自动导出 `low_pr_<kind>.csv`。
+- `report.export_html_report` 新增「六、风机质量与风资源」（Weibull k/c、分箱覆盖率）与
+  「七、低 PR 日诊断」小节；无对应数据时给占位，不崩、不 KeyError。
+- 新增 `_export_df_csv` 通用导出辅助。
+- 新增 `tests/test_report_integration.py` 5 个用例，**159 全绿**；`docs/FORMULAS.md` §5 补说明。
+
+### 指标（seed=42，未回归）
+- 风电 F1 0.982 / 损失 505,553.0 kWh；光伏 F1 0.963 / 损失 161,330.9 kWh。
+
 ## v0.1.13
 
 ### 新增（风电 Weibull 风速分布与风资源评估）

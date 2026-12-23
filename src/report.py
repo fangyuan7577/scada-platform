@@ -31,6 +31,14 @@ def export_summary_csv(summary: dict, path) -> Path:
     return p
 
 
+def _export_df_csv(df: pd.DataFrame, path) -> Path:
+    """通用 DataFrame 导出为 UTF-8-SIG CSV（无需索引）。"""
+    p = Path(path)
+    ensure_dir(p.parent)
+    df.to_csv(p, index=False, encoding="utf-8-sig")
+    return p
+
+
 def export_anomaly_csv(df: pd.DataFrame, path, cols: list[str] | None = None) -> Path:
     """导出异常清单 CSV，只保留 pred_label != normal 的行。"""
     p = Path(path)
@@ -67,9 +75,14 @@ def export_html_report(path, *, title: str = "新能源场站 SCADA 性能评估
                        kpis: dict, metrics: dict, loss_summary: dict,
                        anomaly_by_cat: pd.DataFrame | None = None,
                        monthly_loss: pd.DataFrame | None = None,
+                       low_pr: pd.DataFrame | None = None,
+                       quality: dict | None = None,
                        chart_html: str | None = None,
                        kind: str = "wind") -> Path:
-    """生成 HTML 简报。chart_html 为可选的 Plotly 内嵌 div。"""
+    """生成 HTML 简报。chart_html 为可选的 Plotly 内嵌 div。
+
+    low_pr：光伏低 PR 诊断表（仅光伏有）；quality：风机质量/风资源摘要 dict（仅风电有）。
+    """
     p = Path(path)
     ensure_dir(p.parent)
     binary = metrics.get("binary", {}) if metrics else {}
@@ -80,6 +93,14 @@ def export_html_report(path, *, title: str = "新能源场站 SCADA 性能评估
         f"<tr><td>{html.escape(str(k))}</td><td>{'' if v is None else f'{v:.4f}'}</td></tr>"
         for k, v in per_recall.items()
     )
+
+    # 风机质量/风资源小节（仅风电），无 quality 时给占位
+    if quality:
+        qual_html = _kpi_html(quality)
+    else:
+        qual_html = "<p>（无风机质量数据）</p>"
+    # 低 PR 诊断小节（仅光伏），无 low_pr 时给占位
+    low_pr_html = _table_html(low_pr, max_rows=20)
 
     body = f"""<!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="utf-8">
@@ -121,7 +142,13 @@ table.tbl th{{background:#eff6ff;}}
 <h2>五、月度损失报表</h2>
 {_table_html(monthly_loss, max_rows=12)}
 
-<h2>六、图表摘要</h2>
+<h2>六、风机质量与风资源</h2>
+{qual_html}
+
+<h2>七、低 PR 日诊断</h2>
+{low_pr_html}
+
+<h2>八、图表摘要</h2>
 {chart_html or '<p>（无图表）</p>'}
 
 <div class="footer">
@@ -135,8 +162,13 @@ table.tbl th{{background:#eff6ff;}}
 
 def export_all(df_loss: pd.DataFrame, metrics: dict, loss_summary: dict,
                out_dir, kind: str = "wind", price: float = C.DEFAULT_PRICE,
-               kpis: dict | None = None, chart_html: str | None = None) -> dict:
-    """一次性导出三类报告，返回路径字典。"""
+               kpis: dict | None = None, chart_html: str | None = None,
+               low_pr: pd.DataFrame | None = None,
+               quality: dict | None = None) -> dict:
+    """一次性导出报告，返回路径字典。
+
+    low_pr：光伏低 PR 诊断表（仅光伏传）；quality：风机质量/风资源摘要（仅风电传）。
+    """
     out = ensure_dir(out_dir)
     kpis = kpis or {}
     anomaly_by_cat = None
@@ -152,8 +184,14 @@ def export_all(df_loss: pd.DataFrame, metrics: dict, loss_summary: dict,
          "电价_元每kWh": price},
         out / f"summary_{kind}.csv")
     anomaly_path = export_anomaly_csv(df_loss, out / f"anomaly_{kind}.csv")
+    paths = {"summary": summary_path, "anomaly": anomaly_path}
+    # 光伏低 PR 诊断单独导出
+    if low_pr is not None and not low_pr.empty:
+        paths["low_pr"] = _export_df_csv(low_pr, out / f"low_pr_{kind}.csv")
     html_path = export_html_report(
         out / f"report_{kind}.html", kpis=kpis, metrics=metrics,
         loss_summary=loss_summary, anomaly_by_cat=anomaly_by_cat,
-        monthly_loss=monthly_loss, chart_html=chart_html, kind=kind)
-    return {"summary": summary_path, "anomaly": anomaly_path, "html": html_path}
+        monthly_loss=monthly_loss, low_pr=low_pr, quality=quality,
+        chart_html=chart_html, kind=kind)
+    paths["html"] = html_path
+    return paths
