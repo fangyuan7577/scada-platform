@@ -128,3 +128,15 @@ C_i = L_i · price                             （元）
 原文件：`src/report.py` / 测试：`tests/test_loss_report.py::test_export_html_report`
 - 汇总 CSV（KPI）、异常清单 CSV（`pred_label!=normal`）、HTML 简报（含免责声明）。
 - 顶部固定注明：**合成数据演示 / 售前估算口径，不构成运行考核依据**。
+
+---
+
+## 6. 数据接入（非公式，口径说明）
+
+原文件：`src/io_utils.py::read_csv_robust` / `apply_column_aliases` / 测试：`tests/test_wind.py::test_read_csv_robust_*`
+- 编码兜底顺序：`utf-8-sig` → `gbk` → `gb18030` → `utf-8(ignore)`（保证可读）。
+- 分隔符嗅探：在文首 4096 字符内统计 `,` `;` `\t`，取出现最多者；全为 0 时用 `,`。
+- 列名规范化：去 BOM（`\ufeff`）与首尾空白。
+- 中文表头映射：`COLUMN_ALIASES`（时间/时刻/风速/功率/辐照/组件温度/逆变器状态…）→ 标准英文列；
+  **仅当目标英文列不存在时才映射**，避免覆盖同名列。
+- 保守原则：本层只做「读得进、列名对齐」，不做单位换算与时区归一（见 README 已知局限）。

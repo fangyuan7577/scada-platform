@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+import io
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -77,6 +78,79 @@ def validate_schema(df: pd.DataFrame, kind: str) -> list[str]:
     """
     required = REQUIRED_COLS.get(kind, ["timestamp"])
     return [c for c in required if c not in df.columns]
+
+
+def _decode_bytes(raw: bytes) -> str:
+    """把 CSV 原始字节解码为文本，兼容 BOM / UTF-8 / GBK 等常见编码。"""
+    for enc in ("utf-8-sig", "gbk", "gb18030"):
+        try:
+            return raw.decode(enc)
+        except (UnicodeDecodeError, LookupError):
+            continue
+    # 兜底：UTF-8 忽略非法字节，保证能读出来而不是抛错
+    return raw.decode("utf-8", errors="ignore")
+
+
+def normalize_columns(df: pd.DataFrame) -> pd.DataFrame:
+    """规范化列名：去除首尾空白与 BOM 残留，避免 `timestamp ` / `\\ufefftimestamp`。"""
+    out = df.copy()
+    out.columns = [str(c).replace("\ufeff", "").strip() for c in out.columns]
+    return out
+
+
+# 常见中文列名 → 标准英文列名（真实导出 CSV 常为中文表头）
+COLUMN_ALIASES = {
+    "时间": "timestamp", "时刻": "timestamp", "时间戳": "timestamp",
+    "风速": "wind_speed", "功率": "power_kw", "有功功率": "power_kw",
+    "风机功率": "power_kw", "桨距角": "pitch_deg", "转速": "rotor_rpm",
+    "环境温度": "ambient_temp", "状态": "status", "状态码": "status",
+    "水平面辐照": "ghi", "总辐照": "ghi", "倾斜面辐照": "poa", "辐照": "poa",
+    "组件温度": "module_temp", "直流功率": "dc_power_kw", "交流功率": "ac_power_kw",
+    "逆变器状态": "inverter_status",
+}
+
+
+def apply_column_aliases(df: pd.DataFrame) -> pd.DataFrame:
+    """把中文常见列名映射为标准英文列名；不冲突时才替换。"""
+    out = df.copy()
+    existing = set(out.columns)
+    rename = {c: COLUMN_ALIASES[c] for c in out.columns
+              if c in COLUMN_ALIASES and COLUMN_ALIASES[c] not in existing}
+    return out.rename(columns=rename) if rename else out
+
+
+def read_csv_robust(source, **kwargs) -> pd.DataFrame:
+    """健壮读取 CSV：自动处理编码、分隔符与列名噪声。
+
+    真实场景常见脏数据：Excel 导出的 UTF-8 BOM、GBK 编码、分号/制表符分隔、
+    列名带首尾空格。本函数统一兜底，读取后列名已规范化。
+    `source` 可以是文件路径、字节串或类文件对象。
+    """
+    if isinstance(source, (bytes, bytearray)):
+        text = _decode_bytes(bytes(source))
+        # 自动嗅探分隔符：逗号优先，其次分号、制表符
+        sep = ","
+        head = text[:4096]
+        counts = {s: head.count(s) for s in (",", ";", "\t")}
+        sep = max(counts, key=counts.get) if max(counts.values()) > 0 else ","
+        df = pd.read_csv(io.StringIO(text), sep=sep, **kwargs)
+    elif hasattr(source, "read"):
+        raw = source.read()
+        if isinstance(raw, bytes):
+            text = _decode_bytes(raw)
+            head = text[:4096]
+            counts = {s: head.count(s) for s in (",", ";", "\t")}
+            sep = max(counts, key=counts.get) if max(counts.values()) > 0 else ","
+            df = pd.read_csv(io.StringIO(text), sep=sep, **kwargs)
+        else:
+            df = pd.read_csv(io.StringIO(raw), **kwargs)
+    else:
+        # 文件路径：先按 UTF-8，失败再回退 GBK
+        try:
+            df = pd.read_csv(source, encoding="utf-8-sig", **kwargs)
+        except UnicodeDecodeError:
+            df = pd.read_csv(source, encoding="gbk", **kwargs)
+    return apply_column_aliases(normalize_columns(df))
 
 
 def clean_frame(df: pd.DataFrame,

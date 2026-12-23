@@ -37,7 +37,7 @@ DISCLAIMER = "合成数据演示 / 售前估算口径，不构成运行考核依
 # ----------------------------------------------------------------------
 @st.cache_data(show_spinner=False)
 def load_csv_bytes(raw: bytes, kind: str) -> pd.DataFrame:
-    df = pd.read_csv(io.BytesIO(raw), encoding="utf-8")
+    df = IO.read_csv_robust(raw)
     missing = IO.validate_schema(df, kind)
     if missing:
         raise ValueError(f"缺少必需列：{', '.join(missing)}")

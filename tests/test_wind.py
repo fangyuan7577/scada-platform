@@ -171,3 +171,43 @@ def test_clean_frame_missing_time_raises():
         IO.clean_frame(df)
 
 
+# ---------------- 回归：脏 CSV 健壮读取 ----------------
+def test_read_csv_robust_bom():
+    raw = b"\xef\xbb\xbftimestamp,wind_speed,power_kw\n2023-01-01 00:00,8,600\n"
+    df = IO.read_csv_robust(raw)
+    assert list(df.columns) == ["timestamp", "wind_speed", "power_kw"]
+    assert len(df) == 1
+
+
+def test_read_csv_robust_column_spaces():
+    raw = b"timestamp , wind_speed , power_kw \n2023-01-01 00:00,8,600\n"
+    df = IO.read_csv_robust(raw)
+    assert list(df.columns) == ["timestamp", "wind_speed", "power_kw"]
+
+
+def test_read_csv_robust_semicolon():
+    raw = b"timestamp;wind_speed;power_kw\n2023-01-01 00:00;8;600\n"
+    df = IO.read_csv_robust(raw)
+    assert list(df.columns) == ["timestamp", "wind_speed", "power_kw"]
+    assert len(df) == 1
+
+
+def test_read_csv_robust_tab():
+    raw = b"timestamp\twind_speed\tpower_kw\n2023-01-01 00:00\t8\t600\n"
+    df = IO.read_csv_robust(raw)
+    assert list(df.columns) == ["timestamp", "wind_speed", "power_kw"]
+
+
+def test_read_csv_robust_gbk_chinese_headers():
+    raw = "时间,风速,功率\n2023-01-01 00:00,8,600\n".encode("gbk")
+    df = IO.read_csv_robust(raw)
+    assert list(df.columns) == ["timestamp", "wind_speed", "power_kw"]
+    assert IO.validate_schema(df, "wind") == []
+
+
+def test_apply_column_aliases_no_conflict():
+    df = pd.DataFrame({"timestamp": [], "风速": [], "power_kw": []})
+    out = IO.apply_column_aliases(df)
+    # power_kw 已存在，避免与"功率"别名冲突，只映射风速
+    assert "wind_speed" in out.columns
+
