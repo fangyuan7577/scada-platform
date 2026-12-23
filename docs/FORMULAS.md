@@ -195,6 +195,17 @@ ratio_i  = dc_yield_i / (k · derate_i)        （温度归一化产额，≈1 �
 
 评分类指标见 `src/metrics.py::binary_metrics`、`multiclass_metrics`、`confusion`。
 
+### 3.2 异常按月汇总（v0.1.17）
+
+原文件：`src/metrics.py::anomaly_by_month` / 测试：`tests/test_anomaly_month.py`
+
+```
+tab = crosstab( month(timestamp), pred_label )
+各列（含 normal）之和 = 参与统计的记录数；NaT 时间行丢弃；缺失标签补 0 列。
+```
+- 用途：看板 Tab4 展示「异常按类别×月」分布，便于发现季节性异常聚集。
+- 仅统计 `pred_label`（预测，非真值）；无 `pred_label`/`timestamp` 返回空表，不报错。
+
 ---
 
 ## 4. 损失与经济

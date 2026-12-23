@@ -14,6 +14,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from src import wind_model as WM
+from src import metrics as M
 from src import report as RP
 
 DISCLAIMER = "合成数据演示 / 售前估算口径，不构成运行考核依据。"
@@ -238,6 +239,16 @@ def tab_anomaly(row: dict):
     fig.update_layout(xaxis_title="时间", yaxis_title="异常分数", height=340,
                       margin=dict(l=10, r=10, t=20, b=10))
     st.plotly_chart(fig, use_container_width=True)
+
+    # 异常按类别×月汇总 + 清单下载
+    st.markdown("**异常按类别×月汇总**")
+    monthly = M.anomaly_by_month(df)
+    if not monthly.empty:
+        st.dataframe(monthly, use_container_width=True, hide_index=True)
+    # 异常清单下载（pred_label != normal）
+    anomaly_df = df[df["pred_label"] != "normal"] if "pred_label" in df.columns else df
+    st.download_button("⬇ 下载异常清单 CSV", to_csv_bytes(anomaly_df),
+                       file_name=f"anomaly_{row.get('kind', 'data')}.csv", mime="text/csv")
 
 
 # ----------------------------------------------------------------------

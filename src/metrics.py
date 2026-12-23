@@ -125,6 +125,33 @@ def confusion(y_true_labels, y_pred_labels, labels=None) -> pd.DataFrame:
     return pd.DataFrame(cm, index=labels, columns=labels)
 
 
+def anomaly_by_month(detected: pd.DataFrame, pred_col: str = "pred_label",
+                     time_col: str = "timestamp", labels=None) -> pd.DataFrame:
+    """按 pred_label × 月份统计异常计数（口径见 docs/FORMULAS.md §3.2）。
+
+    返回列为 `month` + 各标签（含 normal）的计数；无 pred_label/timestamp 时返回空表。
+    """
+    if detected is None or len(detected) == 0 or pred_col not in detected.columns or time_col not in detected.columns:
+        return pd.DataFrame()
+    df = detected[[time_col, pred_col]].dropna()
+    if df.empty:
+        return pd.DataFrame()
+    ts = pd.to_datetime(df[time_col], errors="coerce")
+    df = df.loc[ts.notna()].copy()
+    if df.empty:
+        return pd.DataFrame()
+    df["month"] = ts.loc[ts.notna()].dt.to_period("M").astype(str)
+    if labels is None:
+        labels = sorted(df[pred_col].unique())
+    labels = list(labels)
+    tab = pd.crosstab(df["month"], df[pred_col])
+    for lab in labels:
+        if lab not in tab.columns:
+            tab[lab] = 0
+    tab = tab[labels].reset_index().rename_axis(None, axis=1)
+    return tab
+
+
 def evaluate_detection(df: pd.DataFrame, true_col: str = "true_label",
                        pred_col: str = "pred_label", labels=None) -> dict:
     """综合评估：返回二分类、多分类、混淆矩阵。"""

@@ -2,6 +2,17 @@
 
 本文件记录《新能源场站 SCADA 性能评估与异常诊断平台》的版本变更。
 
+## v0.1.17
+
+### 新增（看板异常诊断补强）
+- 新增 `metrics.anomaly_by_month(detected)`：按 `pred_label` × 月份统计异常计数（含 normal），
+  各列求和等于参与统计的记录数；无 pred_label/timestamp 返回空表（不报错）。
+- 看板 Tab4 增「异常按类别×月汇总」表 + 「下载异常清单 CSV」按钮。
+- 新增 `tests/test_anomaly_month.py` 5 用例，**176 passed + 1 skipped**；`docs/FORMULAS.md` §3.2。
+
+### 指标（seed=42，未回归）
+- 风电 F1 0.982 / 损失 505,553.0 kWh；光伏 F1 0.963 / 损失 161,330.9 kWh。
+
 ## v0.1.16
 
 ### 工程化（打包与一键启动可用性校验）
