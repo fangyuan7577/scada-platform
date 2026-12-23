@@ -124,6 +124,11 @@ def evaluate_wind(df: pd.DataFrame, power_col: str = "power_kw",
         "运行样本数": int(op_mask.sum()),
         "总分箱数": int(len(table)),
     }
+    # 分箱质量诊断（新增键，向后兼容）
+    bq = bin_quality(table)
+    summary["分箱覆盖率"] = bq["coverage"]
+    summary["低样本箱数"] = bq["low_count_bins"]
+    summary["空箱数"] = bq["empty_bins"]
     return {
         "bin_table": table,
         "curve": curve,
@@ -133,8 +138,39 @@ def evaluate_wind(df: pd.DataFrame, power_col: str = "power_kw",
     }
 
 
+def bin_quality(bin_table: pd.DataFrame, min_count: int = C.WIND_BIN_MIN_COUNT,
+                v_in: float = C.WIND_CUT_IN, v_out: float = C.WIND_CUT_OUT) -> dict:
+    """分箱质量诊断（口径见 docs/FORMULAS.md §1.5）。
+
+    定义（分母取**功率曲线有效区间** [v_in, v_out]，因为切入以下/切出以上天然无
+    正常发电样本，纳入分母会把物理必然的空白误判为数据缺陷）：
+    - n_bins        ：bin_table 中出现（有样本）的分箱数。
+    - empty_bins    ：[v_in, v_out] 内应有箱数 − 有样本箱数（有效区间内的空洞）。
+    - low_count_bins：0 < count < min_count 的箱数（样本不足，均值不可靠，多见于高风速尾部）。
+    - coverage      ：有效区间内有样本箱数 / 应有箱数，∈[0,1]，反映功率曲线由样本支撑的覆盖程度。
+    """
+    step = float(np.median(np.diff(sorted(bin_table["bin_center"].unique())))) \
+        if bin_table is not None and len(bin_table) >= 2 else C.WIND_BIN_STEP
+    n_expected = int(round((v_out - v_in) / step)) if step > 0 else 0
+    if bin_table is None or len(bin_table) == 0 or "count" not in bin_table.columns:
+        return {"n_bins": 0, "empty_bins": n_expected, "low_count_bins": 0, "coverage": 0.0}
+
+    counts = pd.to_numeric(bin_table["count"], errors="coerce").fillna(0)
+    centers = pd.to_numeric(bin_table["bin_center"], errors="coerce")
+    in_range = (centers >= v_in) & (centers < v_out)
+    with_data = int(((counts > 0) & in_range).sum())
+    low = int(((counts > 0) & (counts < min_count)).sum())
+    empty = max(n_expected - with_data, 0)
+    coverage = min(with_data / n_expected, 1.0) if n_expected > 0 else 0.0
+    return {
+        "n_bins": int((counts > 0).sum()),
+        "empty_bins": empty,
+        "low_count_bins": low,
+        "coverage": round(float(coverage), 4),
+    }
+
+
 def deviation_summary(residuals, rated_kw: float = C.WIND_RATED_KW) -> dict:
-    """残差偏差摘要。"""
     r = np.asarray(residuals, dtype=float)
     r = r[~np.isnan(r)]
     if r.size == 0:

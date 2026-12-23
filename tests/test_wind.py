@@ -211,3 +211,57 @@ def test_apply_column_aliases_no_conflict():
     # power_kw 已存在，避免与"功率"别名冲突，只映射风速
     assert "wind_speed" in out.columns
 
+
+# ---------------- 本轮：分箱质量诊断 ----------------
+def test_bin_quality_full_year_coverage(wind_clean):
+    clean, _ = wind_clean  # 1000 行
+    res = WM.evaluate_wind(clean)
+    bq = WM.bin_quality(res["bin_table"])
+    assert set(bq.keys()) == {"n_bins", "empty_bins", "low_count_bins", "coverage"}
+    assert 0.0 <= bq["coverage"] <= 1.0
+    assert bq["n_bins"] >= 0 and bq["empty_bins"] >= 0 and bq["low_count_bins"] >= 0
+
+
+def test_bin_quality_empty_table():
+    bq = WM.bin_quality(pd.DataFrame())
+    assert bq["n_bins"] == 0
+    assert bq["coverage"] == 0.0
+    assert bq["empty_bins"] > 0   # 有效区间应有箱数
+
+
+def test_bin_quality_all_empty_boxes():
+    """构造只有切入以下箱的表：有效区间内无样本 → 覆盖率为 0。"""
+    table = pd.DataFrame({
+        "bin_center": [0.25, 0.75, 1.25],
+        "power_mean": [0.0, 0.0, 0.0],
+        "power_median": [0.0, 0.0, 0.0],
+        "count": [5, 5, 5],
+        "power_std": [0.0, 0.0, 0.0],
+    })
+    bq = WM.bin_quality(table)
+    assert bq["coverage"] == 0.0
+
+
+def test_bin_quality_low_count_flag():
+    table = pd.DataFrame({
+        "bin_center": [3.25, 3.75, 4.25],
+        "power_mean": [10.0, 20.0, 30.0],
+        "power_median": [10.0, 20.0, 30.0],
+        "count": [2, 50, 100],
+        "power_std": [1.0, 1.0, 1.0],
+    })
+    bq = WM.bin_quality(table, min_count=10)
+    assert bq["low_count_bins"] == 1
+
+
+def test_evaluate_wind_summary_has_quality_keys(wind_clean):
+    clean, _ = wind_clean
+    s = WM.evaluate_wind(clean)["summary"]
+    assert "分箱覆盖率" in s and "低样本箱数" in s and "空箱数" in s
+    # 向后兼容：旧键仍在
+    assert "容量因子" in s and "功率曲线R2" in s and "总分箱数" in s
+
+
+def test_bin_quality_config_constant():
+    from src import config as C
+    assert C.WIND_BIN_MIN_COUNT == 10

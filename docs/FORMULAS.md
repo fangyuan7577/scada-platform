@@ -38,6 +38,23 @@ E_full = Σ P_i / P_rated   (小时)
 - 理论曲线：`P_theo(v_b)=smooth(max_accumulate(m_b))`，并裁剪到 `[0, P_rated]`。
 - 任意风速插值：`P_theo(v)=interp(v, v_b, P_theo(v_b))`。
 
+### 1.4.1 分箱质量指标（v0.1.9）
+原文件：`src/wind_model.py::bin_quality` / 测试：`tests/test_wind.py::test_bin_quality_*`
+
+```
+分母取功率曲线有效区间 [v_in, v_out]（默认 3~25 m/s，共 44 个 0.5 箱）：
+  n_expected      = round((v_out − v_in)/step)
+  n_bins          = 有样本(count>0)的箱数
+  coverage        = 有效区间内有样本箱数 / n_expected        ∈[0,1]
+  empty_bins      = max(n_expected − 有样本箱数, 0)           （有效区间内的空洞）
+  low_count_bins  = count 满足 0<count<min_count(默认10) 的箱数
+```
+- **为何分母取有效区间**：切入以下（<3 m/s）风电机组不发电，天然无功率样本；
+  若把 0~3 计入分母，物理必然空白会被误判为数据缺陷。故只看 [v_in, v_out]。
+- 口径含义：`coverage` 反映功率曲线由样本支撑的覆盖程度；`low_count_bins` 提示高风速尾部样本稀疏（均值不可靠）。
+- 实测（全年合成数据）：coverage=1.0（44/44 箱均有样本）、empty_bins=0、low_count_bins=10（约 >18 m/s 尾部）。
+- 该指标**只诊断质量，不改理论曲线算法**（不影响 F1/损失）。
+
 ### 1.5 功率曲线拟合优度 R²
 原文件：`src/metrics.py::r2_score_np` / 测试：`tests/test_wind.py::test_r2_perfect`
 

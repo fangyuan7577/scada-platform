@@ -90,4 +90,7 @@ PV_DAY_POA_MIN = 100.0            # 辐照判据最小 POA 门槛(W/m2)
 MIN_ROWS_WARN = 24                # 少于该行数提示「样本过少，结论仅供参考」
 MIN_DAYS_WARN = 2                 # 时间跨度小于该天数提示「跨度不足」
 
+# 风电分箱质量（src/wind_model.bin_quality）
+WIND_BIN_MIN_COUNT = 10           # 单箱样本数达此值才算「样本充分」
+
 __all__ = [name for name in dir() if not name.startswith("_")]
