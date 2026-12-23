@@ -86,4 +86,8 @@ PV_UNDER_PR_MARGIN = 0.20         # 白天 PR 低于 基准-0.20 视为欠性能
 PV_UNDER_INV_EFF = 0.85           # 逆变器效率低于 0.85 视为欠性能
 PV_DAY_POA_MIN = 100.0            # 辐照判据最小 POA 门槛(W/m2)
 
+# 看板可用性守卫（src/ui_guard.py）
+MIN_ROWS_WARN = 24                # 少于该行数提示「样本过少，结论仅供参考」
+MIN_DAYS_WARN = 2                 # 时间跨度小于该天数提示「跨度不足」
+
 __all__ = [name for name in dir() if not name.startswith("_")]

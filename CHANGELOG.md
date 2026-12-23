@@ -2,6 +2,25 @@
 
 本文件记录《新能源场站 SCADA 性能评估与异常诊断平台》的版本变更。
 
+## v0.1.8
+
+### 新增（看板健壮性与无数据兜底）
+- 新增 `src/ui_guard.py`：纯函数 `check_analysis_inputs(df, kind)` / `is_usable(df, kind)`，
+  识别空表、缺必需列、无有效时间列（阻断级）与样本过少、时间跨度不足（提示级）。
+- `app.py` 主流程接入：阻断问题 `st.error` 提示并停止分析；提示级 `st.warning` 但允许分析；
+  `run_analysis` 外包 `try/except`，异常时 `st.error` + `st.exception` 展开，不再整页崩溃。
+- 空 CSV / 无关文件上传场景实测：给出明确中文提示、不进入分析、页面不白屏（已验证）。
+- `config.py` 新增 `MIN_ROWS_WARN=24` / `MIN_DAYS_WARN=2` 常量，替代魔法数。
+- 新增 `tests/test_ui_guard.py` 7 个用例，**121 全绿**（无 warning）。
+
+### 重构（控制单文件行数）
+- 将 6 个页签渲染与 UI 辅助从 `app.py` 抽出到 `src/ui_tabs.py`（309 行），
+  `app.py` 由 455 行降至 **158 行**，均满足单文件 < 400 行约束。
+
+### 指标（合成数据 seed=42，未回归）
+- 风电 F1 0.982 / Macro-F1 0.971；光伏 F1 0.942 / Macro-F1 0.899；损失 505,553 / 161,330.9 kWh；
+  PR 日聚合偏差 mean 0.0105 均不变。
+
 ## v0.1.7
 
 ### 新增（对标验证：光伏 PR 双口径）
