@@ -339,6 +339,15 @@ def tab_loss(row: dict):
                  if c in detail.columns]
     st.dataframe(detail[show_cols].head(30), use_container_width=True, hide_index=True)
 
+    st.markdown("**月度损失报表**")
+    mreport = row.get("monthly_report")
+    if mreport is not None and not mreport.empty:
+        st.dataframe(mreport, use_container_width=True, hide_index=True)
+        st.download_button("⬇ 下载月度损失报表 CSV", to_csv_bytes(mreport),
+                           file_name=f"monthly_loss_{row['kind']}.csv", mime="text/csv")
+    else:
+        st.info("暂无月度损失数据")
+
 
 # ----------------------------------------------------------------------
 # Tab6 报告导出

@@ -33,6 +33,7 @@ def _assemble(kind: str, det, quality, ev, metrics, loss_df,
         "loss_by_cat": LE.aggregate_by_category(loss_df),
         "loss_by_day": LE.aggregate_by_period(loss_df, "D"),
         "loss_by_month": LE.aggregate_by_period(loss_df, "M"),
+        "monthly_report": LE.monthly_loss_report(loss_df),
         "kpis": kpis,
     }
 

@@ -190,3 +190,22 @@ scripts\run_app.bat
 - `true_label` 仅用于离线评估，生产中不可得。
 - 上传 CSV 只做**列名与时间列**的最低校验（`io_utils.validate_schema`）；不做单位/量纲/时区一致性校验，也不做跨文件对齐。
 - 缺可选列（如风电 `rotor_rpm`、光伏 `ghi`/`dc_power_kw`）时，对应判据会**降级跳过**，而非报错——此时检测能力下降但流程不中断。
+
+---
+
+## 10. 交付物与契约
+
+| 入口 | 说明 |
+|---|---|
+| `python -m src.synth_data` | 生成 `data/sample_wind.csv`、`data/sample_pv.csv` |
+| `streamlit run app.py` | 六页签看板（含 Tab5 月度损失报表下载） |
+| `pytest -q` | 106 用例，全绿 |
+| `src.pipeline.run_wind_pipeline` / `run_pv_pipeline` | 返回统一字典，含 `monthly_report`（月度损失报表） |
+| `src.report.export_all` | 导出汇总 CSV / 异常清单 CSV / HTML 简报（含月度损失小节） |
+
+## 11. 许可
+
+本项目采用 [MIT License](LICENSE)。
+
+> 免责声明：内置数据为合成数据，结果仅用于方法演示与售前估算，不构成运行考核依据。
+

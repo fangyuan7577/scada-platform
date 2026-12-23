@@ -145,6 +145,21 @@ C_i = L_i · price                             （元）
 - 按 `pred_label` 归因为 `loss_category`。
 - 默认 `price=0.3949 元/kWh`（售前口径）。
 
+### 4.1 月度损失报表口径（v0.1.6）
+
+原文件：`src/loss_econ.py::monthly_loss_report` / 测试：`tests/test_loss_report.py::test_monthly_loss_report_*`
+
+```
+按月分组 m：
+  loss_kwh_m  = Σ loss_kwh            （该月非负损失电量之和）
+  loss_yuan_m = Σ loss_yuan
+  loss_rate_m = Σ loss_kwh / Σ theoretical_kwh   （与全局损失率同口径；理论=0 时记 0）
+  top_category_m = argmax_cat ( Σ loss_kwh by loss_category )   （无损失记 "none"）
+```
+- 时间无效（NaT）行丢弃；只保留有有效 `timestamp` 的记录。
+- 归因不重复：每条记录只有一个 `pred_label`，故按类别求和不会双计。
+- 月度四项小数四舍五入后，月度电量之和与总损失相对误差 < 区区 1e-6 量级（实测约 4e-7），远小于 1% 验收线。
+
 ---
 
 ## 5. 报告

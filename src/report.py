@@ -11,7 +11,7 @@ from pathlib import Path
 import pandas as pd
 
 from . import config as C
-from .loss_econ import aggregate_by_category
+from .loss_econ import aggregate_by_category, monthly_loss_report
 
 DISCLAIMER = "合成数据演示 / 售前估算口径，不构成运行考核依据。"
 
@@ -66,6 +66,7 @@ def _table_html(df: pd.DataFrame, max_rows: int = 20) -> str:
 def export_html_report(path, *, title: str = "新能源场站 SCADA 性能评估简报",
                        kpis: dict, metrics: dict, loss_summary: dict,
                        anomaly_by_cat: pd.DataFrame | None = None,
+                       monthly_loss: pd.DataFrame | None = None,
                        chart_html: str | None = None,
                        kind: str = "wind") -> Path:
     """生成 HTML 简报。chart_html 为可选的 Plotly 内嵌 div。"""
@@ -117,7 +118,10 @@ table.tbl th{{background:#eff6ff;}}
 <h2>四、异常损失明细（按类型）</h2>
 {_table_html(anomaly_by_cat)}
 
-<h2>五、图表摘要</h2>
+<h2>五、月度损失报表</h2>
+{_table_html(monthly_loss, max_rows=12)}
+
+<h2>六、图表摘要</h2>
 {chart_html or '<p>（无图表）</p>'}
 
 <div class="footer">
@@ -136,8 +140,10 @@ def export_all(df_loss: pd.DataFrame, metrics: dict, loss_summary: dict,
     out = ensure_dir(out_dir)
     kpis = kpis or {}
     anomaly_by_cat = None
+    monthly_loss = None
     if df_loss is not None and not df_loss.empty and "loss_category" in df_loss.columns:
         anomaly_by_cat = aggregate_by_category(df_loss)
+        monthly_loss = monthly_loss_report(df_loss)
 
     summary_path = export_summary_csv(
         {**kpis, **loss_summary,
@@ -149,5 +155,5 @@ def export_all(df_loss: pd.DataFrame, metrics: dict, loss_summary: dict,
     html_path = export_html_report(
         out / f"report_{kind}.html", kpis=kpis, metrics=metrics,
         loss_summary=loss_summary, anomaly_by_cat=anomaly_by_cat,
-        chart_html=chart_html, kind=kind)
+        monthly_loss=monthly_loss, chart_html=chart_html, kind=kind)
     return {"summary": summary_path, "anomaly": anomaly_path, "html": html_path}

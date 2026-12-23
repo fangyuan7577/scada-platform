@@ -112,6 +112,57 @@ def aggregate_by_period(df_loss: pd.DataFrame, freq: str = "D") -> pd.DataFrame:
     return out
 
 
+MONTHLY_REPORT_COLUMNS = [
+    "period", "loss_kwh", "loss_yuan", "theoretical_kwh", "loss_rate", "top_category",
+]
+
+
+def monthly_loss_report(df_loss: pd.DataFrame) -> pd.DataFrame:
+    """按月的损失报表：损失电量/金额/损失率/主因类型。
+
+    口径：
+    - 按月分组，损失电量 = Σloss_kwh，金额 = Σloss_yuan；
+    - 月度损失率 = Σloss_kwh / Σtheoretical_kwh（与全局损失率同口径）；
+    - 主因类型 = 该月损失电量最大的 loss_category（无损失则记 "none"）；
+    - 无有效 timestamp 的行丢弃（复用 aggregate_by_period 的思路）。
+    返回列固定为 MONTHLY_REPORT_COLUMNS，按月份升序。
+    """
+    if df_loss is None or df_loss.empty or "timestamp" not in df_loss.columns:
+        return pd.DataFrame(columns=MONTHLY_REPORT_COLUMNS)
+    work = df_loss.copy()
+    ts = pd.to_datetime(work["timestamp"], errors="coerce")
+    work = work.loc[ts.notna()].copy()
+    if work.empty:
+        return pd.DataFrame(columns=MONTHLY_REPORT_COLUMNS)
+    work["period"] = ts.loc[ts.notna()].dt.to_period("M").astype(str)
+
+    if "loss_category" not in work.columns:
+        work["loss_category"] = "normal"
+    if "theoretical_kwh" not in work.columns:
+        work["theoretical_kwh"] = 0.0
+
+    rows = []
+    for period, g in work.groupby("period"):
+        loss_kwh = float(g["loss_kwh"].sum())
+        theo = float(g["theoretical_kwh"].sum())
+        # 主因：该月按类别汇总损失电量取最大者
+        if "loss_category" in g.columns and loss_kwh > 0:
+            by_cat = g.groupby("loss_category")["loss_kwh"].sum()
+            top = str(by_cat.idxmax()) if float(by_cat.max()) > 0 else "none"
+        else:
+            top = "none"
+        rows.append({
+            "period": period,
+            "loss_kwh": round(loss_kwh, 1),
+            "loss_yuan": round(float(g["loss_yuan"].sum()), 2),
+            "theoretical_kwh": round(theo, 1),
+            "loss_rate": round(loss_kwh / theo, 4) if theo > 0 else 0.0,
+            "top_category": top,
+        })
+    out = pd.DataFrame(rows, columns=MONTHLY_REPORT_COLUMNS)
+    return out.sort_values("period").reset_index(drop=True)
+
+
 def loss_summary(df_loss: pd.DataFrame, kind: str) -> dict:
     """损失摘要 KPI。"""
     if df_loss is None or df_loss.empty:

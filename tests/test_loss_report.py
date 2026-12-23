@@ -160,3 +160,54 @@ def test_pv_loss_missing_columns_no_crash():
     out = LE.compute_pv_loss(df)
     assert (out["loss_kwh"] == 0).all()
 
+
+# ---------------- 本轮：月度损失报表 ----------------
+def test_monthly_loss_report_columns(wind_loss):
+    out = LE.monthly_loss_report(wind_loss)
+    assert list(out.columns) == LE.MONTHLY_REPORT_COLUMNS
+    assert not out.empty
+
+
+def test_monthly_loss_report_sum_matches_total(wind_loss):
+    """月度损失电量之和 ≈ 总损失（月度四舍五入误差 < 1%）。"""
+    out = LE.monthly_loss_report(wind_loss)
+    total = float(wind_loss["loss_kwh"].sum())
+    assert abs(float(out["loss_kwh"].sum()) - total) / max(total, 1e-6) < 0.01
+
+
+def test_monthly_loss_report_top_category(wind_loss):
+    """每行 top_category 必须来自合法标签或 none。"""
+    out = LE.monthly_loss_report(wind_loss)
+    allowed = set(C.LABELS) | {"none"}
+    assert set(out["top_category"].unique()).issubset(allowed)
+
+
+def test_monthly_loss_report_zero_loss_month():
+    """零损失月：loss_kwh=0、loss_rate=0、top_category=none。"""
+    df = pd.DataFrame({
+        "timestamp": pd.to_datetime(["2023-01-15 00:00", "2023-02-15 00:00"]),
+        "theoretical_kwh": [1000.0, 1000.0],
+        "loss_kwh": [100.0, 0.0],
+        "loss_yuan": [39.49, 0.0],
+        "loss_category": ["shutdown", "normal"],
+    })
+    out = LE.monthly_loss_report(df)
+    feb = out[out["period"] == "2023-02"].iloc[0]
+    assert feb["loss_kwh"] == 0.0
+    assert feb["loss_rate"] == 0.0
+    assert feb["top_category"] == "none"
+
+
+def test_monthly_loss_report_empty():
+    out = LE.monthly_loss_report(pd.DataFrame())
+    assert list(out.columns) == LE.MONTHLY_REPORT_COLUMNS
+    assert out.empty
+
+
+def test_html_report_contains_monthly_section(tmp_path, wind_loss):
+    metrics = {"binary": {}, "multiclass": {}}
+    ls = LE.loss_summary(wind_loss, "wind")
+    monthly = LE.monthly_loss_report(wind_loss)
+    p = RP.export_html_report(tmp_path / "rm.html", kpis={}, metrics=metrics,
+                              loss_summary=ls, monthly_loss=monthly)
+    assert "月度损失报表" in p.read_text(encoding="utf-8")
