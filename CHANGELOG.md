@@ -2,6 +2,20 @@
 
 本文件记录《新能源场站 SCADA 性能评估与异常诊断平台》的版本变更。
 
+## v0.1.7
+
+### 新增（对标验证：光伏 PR 双口径）
+- 新增 `src/validate_pv.py`：`compare_pr`（逐时段）、`daily_compare_pr`（日聚合，IEC 61724）、
+  `analytical_pr`（独立解析期望 PR，不读 AC）、`deviation_summary`、`export_deviation_csv`。
+- 日聚合口径实测（合成数据 365 天）：**mean_abs_diff=0.0105、p95=0.0308、max=0.0476**（<0.02 门限）；
+  逐小时口径 mean_abs_diff=0.0722（受 3% 实测噪声放大，仅明细参考）。
+- 生成 `reports/pv_pr_deviation.csv`（逐日偏差表）；README 增「8.1 对标验证」偏差表。
+- 新增 `tests/test_validate_pv.py` 8 个用例（列结构、ref 独立性、偏差门限、空输入、CSV 导出），**114 全绿**。
+- `docs/FORMULAS.md` 新增 §7「光伏 PR 双口径对标」。
+
+### 指标（合成数据 seed=42，未回归）
+- 风电 F1 0.982 / Macro-F1 0.971；光伏 F1 0.942 / Macro-F1 0.899；损失 505,553 / 161,330.9 kWh 不变。
+
 ## v0.1.6
 
 ### 新增（损失经济：月度损失报表）

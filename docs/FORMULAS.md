@@ -179,3 +179,28 @@ C_i = L_i · price                             （元）
 - 中文表头映射：`COLUMN_ALIASES`（时间/时刻/风速/功率/辐照/组件温度/逆变器状态…）→ 标准英文列；
   **仅当目标英文列不存在时才映射**，避免覆盖同名列。
 - 保守原则：本层只做「读得进、列名对齐」，不做单位换算与时区归一（见 README 已知局限）。
+
+---
+
+## 7. 光伏 PR 双口径对标（v0.1.7）
+
+原文件：`src/validate_pv.py::compare_pr` / `daily_compare_pr` / `deviation_summary`
+测试：`tests/test_validate_pv.py`
+
+两套**相互独立**的口径（ref 不能复用 ours 的实现）：
+
+```
+ours（IEC 61724，按能量聚合）:
+  pr_ours(日) = Σ_i AC_i / Σ_i (POA_i/1000 × P_cap)
+
+ref（解析期望，不读 AC，只看辐照与温度）:
+  derate_i = 1 + γ·(T_mod,i − 25)，γ = −0.004 /℃（clip 0.5~1.1）
+  pr_ref,i = derate_i × η_inv × (1 − loss_sys)
+  pr_ref(日) = 当日白天(POA>100) 的 pr_ref,i 按 POA 加权平均
+```
+- `η_inv = PV_INVERTER_EFF = 0.96`；`loss_sys = PV_SYSTEM_LOSS = 0.02`；`γ = PV_TEMP_COEFF = −0.004`。
+- **两种对比口径**：
+  - 日聚合（主验收，IEC 61724 能量口径）：合成数据 365 天，`mean_abs_diff=0.0105`、`p95=0.0308`、`max=0.0476`。
+  - 逐小时（明细参考）：受 3% 实测噪声放大，`mean_abs_diff=0.0722`，仅用于看时点分布，不作验收。
+- 假设与局限：ref 未含线损/污损/遮挡等细化损失，故代表"理想期望"，与实测的差含真实运行偏离；不是 PVsyst 级对标。
+- 测试：`test_analytical_pr_is_independent`（改 AC 不影响 pr_ref，证明独立）、`test_daily_deviation_within_threshold`（<0.02）、列结构、空输入、CSV 导出。
