@@ -1,0 +1,223 @@
+"""异常诊断：规则 + 统计 + IsolationForest 混合检测。
+
+严格不使用 true_label 作为输入特征。输出 pred_label 与 anomaly_score。
+标签集合沿用 config.LABELS：normal / curtailment / shutdown / underperform / sensor_drift。
+
+检测思路（风电）：
+- shutdown   ：状态停机，或功率≈0 且风速>切入；
+- curtailment：状态限电，或功率被明显平坦截断；
+- sensor_drift：风速-转速关系异常（风速偏高但转速/功率明显偏低）；
+- underperform：相对分箱理论功率残差显著为负；
+- IsolationForest：对残差与工况多维打分，捕获未知异常。
+
+检测思路（光伏）：
+- shutdown   ：状态停机，或白天辐照>阈值而 AC≈0；
+- curtailment：状态限电，或 AC 被平坦截断；
+- sensor_drift：实测 GHI/POA 显著高于晴空期望（辐照传感器正偏导致 PR 虚低）；
+- underperform：PR 显著低于白天基准分位；
+- IsolationForest：多维残差打分。
+"""
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+from sklearn.ensemble import IsolationForest
+
+from . import config as C
+from . import wind_model as WM
+from . import pv_model as PM
+
+
+# ----------------------------------------------------------------------
+# 工具
+# ----------------------------------------------------------------------
+def _interp_curve(x_ref, y_ref, x_query) -> np.ndarray:
+    """基于参考点的线性插值。"""
+    x_ref = np.asarray(x_ref, dtype=float)
+    y_ref = np.asarray(y_ref, dtype=float)
+    order = np.argsort(x_ref)
+    x_ref, y_ref = x_ref[order], y_ref[order]
+    return np.interp(np.asarray(x_query, dtype=float), x_ref, y_ref)
+
+
+def _if_scores(X: np.ndarray, seed: int = C.RANDOM_SEED) -> np.ndarray:
+    """IsolationForest 异常分数（越高越异常，归一化到 0~1）。"""
+    if X.shape[0] < 10:
+        return np.zeros(X.shape[0])
+    X = np.nan_to_num(X, nan=0.0)
+    model = IsolationForest(n_estimators=120, contamination="auto",
+                            random_state=seed, n_jobs=1)
+    model.fit(X)
+    raw = -model.score_samples(X)  # 越大越异常
+    lo, hi = raw.min(), raw.max()
+    if hi - lo < 1e-12:
+        return np.zeros_like(raw)
+    return (raw - lo) / (hi - lo)
+
+
+# ----------------------------------------------------------------------
+# 风电异常检测
+# ----------------------------------------------------------------------
+def detect_wind(df: pd.DataFrame) -> pd.DataFrame:
+    """风电异常检测，返回含 pred_label / anomaly_score 的副本。"""
+    out = df.copy()
+    n = len(out)
+    pred = np.array(["normal"] * n, dtype=object)
+    score = np.zeros(n, dtype=float)
+
+    if n == 0:
+        out["pred_label"] = pred
+        out["anomaly_score"] = score
+        return out
+
+    ws = out["wind_speed"].to_numpy(dtype=float)
+    power = out["power_kw"].to_numpy(dtype=float)
+    rpm = out["rotor_rpm"].to_numpy(dtype=float)
+    status = out["status"].to_numpy() if "status" in out.columns else np.zeros(n, dtype=int)
+
+    # 1) 拟合理论功率曲线（仅用正常运行样本，不用 true_label）
+    ev = WM.evaluate_wind(out)
+    curve = ev["curve"]
+    theo = WM.theoretical_power(ws, curve)
+    resid = power - theo
+    # 风速-转速基准（正常运行样本）：转速反查风速，衡量传感器一致性
+    op_mask = (status == C.STATUS_NORMAL) & (power > 0) & (rpm > 1) & (rpm < 16.5)
+    ws_resid = np.zeros(n, dtype=float)
+    if op_mask.sum() >= 10:
+        ws_implied = _interp_curve(rpm[op_mask], ws[op_mask], rpm)
+        ws_resid = ws - ws_implied
+
+    # IsolationForest 多维打分（不含任何真实标签）
+    feat = np.column_stack([resid, ws, power, rpm, ws_resid])
+    if_score = _if_scores(feat)
+    score = np.maximum(score, if_score)
+
+    # 2) 规则优先级标注
+    # shutdown：状态停机，或功率≈0 且风速达切入、转速停止
+    m_shutdown = (status == C.STATUS_SHUTDOWN) | ((power <= 1.0) & (ws >= C.WIND_CUT_IN) & (rpm <= 0.5))
+    pred[m_shutdown] = "shutdown"
+    # curtailment：状态码限电
+    m_curtail = (status == C.STATUS_CURTAIL)
+    pred[m_curtail & ~m_shutdown] = "curtailment"
+
+    # sensor_drift：状态正常但风速读数与转速/功率关系显著不一致（测量偏差）
+    #   典型：未满发时风速虚高（ws_resid 偏大，转速无法对应），或功率残差显著为负
+    #   注：满发附近转速饱和，ws_resid 会自然偏大，故仅在功率未满发时启用该判据
+    m_drift = ((status == C.STATUS_NORMAL) & (ws >= C.WIND_CUT_IN) &
+               (((power < 0.9 * C.WIND_RATED_KW) & (ws_resid > 1.5)) |
+                (resid < -0.15 * C.WIND_RATED_KW)))
+    pred[m_drift & (pred == "normal")] = "sensor_drift"
+
+    # underperform：降容状态 或 残差显著为负（未归入漂移/停机/限电）
+    m_under = ((status == C.STATUS_DERATED) |
+               (resid < -0.15 * C.WIND_RATED_KW)) & \
+              (pred == "normal")
+    pred[m_under] = "underperform"
+
+    # IsolationForest 捕获的未知异常（未被规则覆盖）：高分数 => underperform 兜底
+    m_unknown = (pred == "normal") & (if_score > 0.85)
+    pred[m_unknown] = "underperform"
+
+    out["pred_label"] = pred
+    out["anomaly_score"] = np.round(score, 4)
+    out["residual_kw"] = np.round(resid, 3)
+    return out
+
+
+# ----------------------------------------------------------------------
+# 光伏异常检测
+# ----------------------------------------------------------------------
+def expected_clear_sky_ghi(ts: pd.Series) -> np.ndarray:
+    """按时间推算晴空期望 GHI（与合成模型同构，用于识别辐照传感器漂移）。"""
+    t = pd.to_datetime(ts)
+    hour = t.dt.hour.to_numpy(dtype=float)
+    doy = t.dt.day_of_year.to_numpy(dtype=float)
+    alt = np.clip(np.sin(np.pi * (hour - 6) / 12.0), 0.0, None)
+    season = 0.75 + 0.35 * np.sin(2 * np.pi * (doy - 80) / 365.0)
+    return 1000.0 * alt * season
+
+
+def detect_pv(df: pd.DataFrame) -> pd.DataFrame:
+    """光伏异常检测，返回含 pred_label / anomaly_score 的副本。"""
+    out = df.copy()
+    n = len(out)
+    pred = np.array(["normal"] * n, dtype=object)
+    score = np.zeros(n, dtype=float)
+    if n == 0:
+        out["pred_label"] = pred
+        out["anomaly_score"] = score
+        return out
+
+    poa = out["poa"].to_numpy(dtype=float)
+    ac = out["ac_power_kw"].to_numpy(dtype=float)
+    dc = out["dc_power_kw"].to_numpy(dtype=float)
+    status = out["inverter_status"].to_numpy() if "inverter_status" in out.columns else np.zeros(n, dtype=int)
+
+    work = PM.add_pr_columns(out)
+    pr = work["pr"].to_numpy(dtype=float)
+    ref = work["ref_kwh"].to_numpy(dtype=float)
+
+    # 系统标称产额：直流功率 / 参考发电量（发电侧实际效率，避开辐照传感器偏差）
+    with np.errstate(divide="ignore", invalid="ignore"):
+        dc_yield = np.where(ref > 1e-6, dc / ref, np.nan)
+
+    cs = expected_clear_sky_ghi(out["timestamp"])
+    ghi = out["ghi"].to_numpy(dtype=float)
+    ghi_excess = np.where(cs > 50, ghi / np.maximum(cs, 1e-6), 1.0)
+
+    # 产额基准：仅状态正常白天样本的中位 dc_yield
+    day_mask = (ref > 1e-6) & np.isfinite(pr)
+    normal_day = day_mask & (status == C.STATUS_NORMAL)
+    y_base = float(np.nanmedian(dc_yield[normal_day])) if normal_day.sum() > 5 else 0.9
+    y_base = max(y_base, 0.5)
+
+    # IsolationForest
+    feat = np.column_stack([pr, poa, ac, ghi_excess, dc_yield, np.where(day_mask, 1.0, 0.0)])
+    if_score = _if_scores(feat)
+    score = np.maximum(score, if_score)
+
+    # shutdown
+    m_shutdown = (status == C.STATUS_SHUTDOWN) | ((ac <= 1.0) & (poa > 150.0))
+    pred[m_shutdown] = "shutdown"
+    # curtailment
+    m_curtail = (status == C.STATUS_CURTAIL)
+    pred[m_curtail & ~m_shutdown] = "curtailment"
+    # sensor drift：辐照/辐照度传感器正偏（GHI 超晴空期望）或产额正常但 PR 异常
+    m_drift = (((status == C.STATUS_NORMAL) & (poa > 100.0) &
+                ((ghi_excess > 1.12) | (np.isfinite(dc_yield) & (dc_yield < 0.88 * y_base))))
+               & ~m_shutdown & ~m_curtail)
+    pred[m_drift & (pred == "normal")] = "sensor_drift"
+    # underperform：降容状态、逆变器效率异常 或 白天 PR 显著低于基准（且未被判漂移）
+    inv = PM.inverter_efficiency(dc, ac)
+    with np.errstate(invalid="ignore"):
+        m_under = (((status == C.STATUS_DERATED) |
+                    (day_mask & np.isfinite(inv) & (inv < 0.85)) |
+                    ((pr < y_base - 0.15) & day_mask))
+                   & (pred == "normal"))
+    pred[m_under] = "underperform"
+    # IF 未知异常兜底
+    m_unknown = (pred == "normal") & day_mask & (if_score > 0.85)
+    pred[m_unknown] = "underperform"
+
+    out["pred_label"] = pred
+    out["anomaly_score"] = np.round(score, 4)
+    out["pr"] = np.round(pr, 4)
+    return out
+
+
+# ----------------------------------------------------------------------
+# 统一入口
+# ----------------------------------------------------------------------
+def detect(df: pd.DataFrame, kind: str) -> pd.DataFrame:
+    """按类型分发异常检测。kind in {wind, pv}。"""
+    if kind == "wind":
+        return detect_wind(df)
+    if kind == "pv":
+        return detect_pv(df)
+    raise ValueError(f"未知类型: {kind}")
+
+
+def evaluate(df_detected: pd.DataFrame) -> dict:
+    """对检测结果与 true_label 对比，返回指标。"""
+    from . import metrics as M
+    return M.evaluate_detection(df_detected, "true_label", "pred_label", labels=C.LABELS)
