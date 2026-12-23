@@ -58,4 +58,6 @@ def run_pv_pipeline(df_raw: pd.DataFrame, price: float = C.DEFAULT_PRICE) -> dic
     det = AN.detect_pv(df)
     metrics = M.evaluate_detection(det, "true_label", "pred_label", labels=C.LABELS)
     loss_df = LE.compute_pv_loss(det, price=price)
-    return _assemble("pv", det, quality, ev, metrics, loss_df, "pv")
+    res = _assemble("pv", det, quality, ev, metrics, loss_df, "pv")
+    res["low_pr_diag"] = PM.low_pr_diagnosis(df)
+    return res

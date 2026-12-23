@@ -2,6 +2,20 @@
 
 本文件记录《新能源场站 SCADA 性能评估与异常诊断平台》的版本变更。
 
+## v0.1.10
+
+### 新增（光伏低 PR 诊断增强）
+- 新增 `pv_model.low_pr_diagnosis(df, threshold=0.7, low_poa=300, low_inv_eff=0.85)`：
+  对每个低 PR 日按优先级归因为「逆变器效率低 / 低辐照天气 / 疑似欠性能」，输出
+  `date/pr/poa_mean/inv_eff_median/cause`。
+- `run_pv_pipeline` 返回字典新增 `low_pr_diag`；看板 Tab3 增「低 PR 日诊断」表与归因统计。
+- 实测全年合成数据 14 个低 PR 日（11 疑似欠性能 + 3 低辐照），归因合理。
+- 新增 `tests/test_low_pr.py` 7 个用例，**134 全绿**；`docs/FORMULAS.md` 增 §2.5。
+- **只诊断不改 PR 计算与 anomaly 判定**，F1/损失不回归。
+
+### 指标（seed=42，未回归）
+- 风电 F1 0.982 / 损失 505,553.0 kWh；光伏 F1 0.942 / 损失 161,330.9 kWh。
+
 ## v0.1.9
 
 ### 新增（风电分箱质量诊断）

@@ -175,6 +175,20 @@ def tab_pv(row: dict):
                        margin=dict(l=10, r=10, t=20, b=10))
     st.plotly_chart(fig3, use_container_width=True)
 
+    # 低 PR 日诊断与归因
+    st.markdown("**低 PR 日诊断（日 PR < 0.7）**")
+    diag = row.get("low_pr_diag")
+    if diag is not None and not diag.empty:
+        vc = diag["cause"].value_counts().reset_index()
+        vc.columns = ["归因", "天数"]
+        c1, c2 = st.columns([1, 2])
+        with c1:
+            st.dataframe(vc, use_container_width=True, hide_index=True)
+        with c2:
+            st.dataframe(diag, use_container_width=True, hide_index=True)
+    else:
+        st.success("无低 PR 日（日 PR 均 ≥ 0.7）")
+
 
 # ----------------------------------------------------------------------
 # Tab4 异常诊断
