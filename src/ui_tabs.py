@@ -155,6 +155,11 @@ def tab_pv(row: dict):
     kpi_row([("系统 PR", s.get("系统PR")), ("PR 中位数", s.get("PR中位数")),
              ("逆变器效率", s.get("逆变器效率均值")),
              ("总发电量 (MWh)", round(s.get("总发电量_kWh", 0) / 1000, 1))])
+    # 温度系数灵敏度（±0.001 /℃ 三档对期望 PR 的影响）
+    sens = row.get("pr_sensitivity") or {}
+    if sens:
+        kpi_row([("PR 温度灵敏度 (±0.001/℃)", f"{sens.get('spread_pp', 0):.2f} 百分点"),
+                 ("期望PR(γ=-0.004)", f"{sens.get('gamma_-0.004', 0):.4f}")])
 
     work = ev["work"]
     col1, col2 = st.columns(2)

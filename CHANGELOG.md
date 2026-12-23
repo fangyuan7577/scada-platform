@@ -2,6 +2,20 @@
 
 本文件记录《新能源场站 SCADA 性能评估与异常诊断平台》的版本变更。
 
+## v0.1.23
+
+### 新增（光伏 PR 温度系数灵敏度）
+- 新增 `pv_model.pr_temp_sensitivity(df)`：用 γ=−0.003/−0.004/−0.005 三档计算白天 POA 加权期望 PR，
+  输出 `gamma_*` 三档、`delta_pp_vs_base`（百分点差）、`spread_pp`（极差）、`n_samples`。
+- `pipeline` 增 `pr_sensitivity`；看板 Tab3 增「PR 温度灵敏度」KPI。
+- 实测全年合成数据：期望 PR −0.003→0.9027、−0.004→0.8899、−0.005→0.8772，spread≈2.54 百分点；
+  单调性成立（γ 越负 PR 越低）。
+- 新增 `tests/test_pr_sensitivity.py` 5 用例，**208 passed + 1 skipped**；`docs/FORMULAS.md` §2.6。
+- **只做离线灵敏度，不改 `analytical_pr` 主口径**（不影响 v0.1.7 偏差基线）。
+
+### 指标（seed=42，未回归）
+- 风电 F1 0.982 / 损失 505,553.0 kWh；光伏 F1 0.963 / 损失 161,330.9 kWh。
+
 ## v0.1.22
 
 ### 新增（误报/漏报诊断面板）

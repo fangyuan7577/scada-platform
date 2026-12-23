@@ -62,4 +62,5 @@ def run_pv_pipeline(df_raw: pd.DataFrame, price: float = C.DEFAULT_PRICE) -> dic
     loss_df = LE.compute_pv_loss(det, price=price)
     res = _assemble("pv", det, quality, ev, metrics, loss_df, "pv")
     res["low_pr_diag"] = PM.low_pr_diagnosis(df)
+    res["pr_sensitivity"] = PM.pr_temp_sensitivity(df)
     return res

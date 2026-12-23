@@ -175,3 +175,43 @@ def low_pr_diagnosis(df: pd.DataFrame, threshold: float = 0.7,
                      "inv_eff_median": round(inv_med, 4) if np.isfinite(inv_med) else None,
                      "cause": cause})
     return pd.DataFrame(rows, columns=LOW_PR_COLUMNS).sort_values("pr").reset_index(drop=True)
+
+
+PR_GAMMA_SENSITIVITY = (-0.003, -0.004, -0.005)   # 温度系数三档（/℃）
+
+
+def pr_temp_sensitivity(df: pd.DataFrame, poa_col: str = "poa",
+                        temp_col: str = "module_temp") -> dict:
+    """温度系数灵敏度：用三档 γ 计算白天期望 PR，量化温度假设不确定性的影响。
+
+    口径（详见 docs/FORMULAS.md §2.6）：
+      期望 PR(γ) = 白天 POA 加权的 [ (1 + γ·(T_mod − 25)) · η_inv · (1 − loss_sys) ]
+    返回三档 pr_ref_gamma 及其相对基准(γ=−0.004)的 ΔPR（百分点）与极差 spread_pp。
+    仅离线灵敏度分析，不改变 analytical_pr 主口径。
+    """
+    empty = {"gamma_-0.003": 0.0, "gamma_-0.004": 0.0, "gamma_-0.005": 0.0,
+             "delta_pp_vs_base": {}, "spread_pp": 0.0, "n_samples": 0}
+    if df is None or len(df) == 0 or poa_col not in df.columns or temp_col not in df.columns:
+        return empty
+    poa = pd.to_numeric(df[poa_col], errors="coerce").to_numpy(dtype=float)
+    tmod = pd.to_numeric(df[temp_col], errors="coerce").to_numpy(dtype=float)
+    day = np.isfinite(poa) & (poa > 100.0) & np.isfinite(tmod)
+    if day.sum() == 0:
+        return empty
+    poa_d = poa[day]
+    t_d = tmod[day]
+    w = np.maximum(poa_d, 1e-6)
+
+    vals = {}
+    for g in PR_GAMMA_SENSITIVITY:
+        derate = np.clip(1.0 + g * (t_d - C.PV_STC_TEMP), 0.5, 1.1)
+        pr_i = derate * C.PV_INVERTER_EFF * (1.0 - C.PV_SYSTEM_LOSS)
+        vals[g] = float(np.average(pr_i, weights=w))
+
+    base = vals[-0.004]
+    out = {f"gamma_{g}": round(vals[g], 4) for g in PR_GAMMA_SENSITIVITY}
+    out["delta_pp_vs_base"] = {f"gamma_{g}": round((vals[g] - base) * 100.0, 3)
+                              for g in PR_GAMMA_SENSITIVITY}
+    out["spread_pp"] = round((vals[-0.003] - vals[-0.005]) * 100.0, 3)
+    out["n_samples"] = int(day.sum())
+    return out
