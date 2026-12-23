@@ -73,6 +73,20 @@ Weibull 两参数: f(v) = (k/c)·(v/c)^(k−1)·exp(−(v/c)^k)
 - 实测全年合成数据：k≈1.90、c≈8.53 m/s、风功率密度≈542 W/m²、年理论电量≈5.08 GWh。
 - 口径差异说明：分箱积分是**离散**（按 0.5 m/s 箱），Weibull 积分是**连续**，两者口径不同，故本包以「quad vs 网格」自洽校验，不宣称与分箱法等同。
 
+### 1.7 Weibull 理论容量因子 vs 实际容量因子（v0.1.21）
+原文件：`src/wind_model.py::capacity_factor_gap` / 测试：`tests/test_cf_gap.py`
+
+```
+cf_theoretical = weibull_theoretical_energy / (P_rated · hours)
+cf_actual      = capacity_factor(actual_power)
+gap            = cf_theoretical − cf_actual
+gap_ratio      = gap / cf_theoretical
+```
+- 物理含义：`cf_theoretical` 是"若机组按理论功率曲线满性能运行、无停机/限电/欠性能"的容量因子；
+  实际 CF 必然 ≤ 理论 CF（差距即各类损失的能量占比）。若 `gap < 0`（实际高于理论）说明曲线或数据异常。
+- 实测全年合成数据：理论 CF≈0.290、实际 CF≈0.256、gap≈0.0345（gap_ratio≈11.9%），与损失率同量级，合理。
+- `evaluate_wind.summary` 增 `理论容量因子` / `容量因子差距`（向后兼容）。
+
 ### 1.5 功率曲线拟合优度 R²
 原文件：`src/metrics.py::r2_score_np` / 测试：`tests/test_wind.py::test_r2_perfect`
 

@@ -82,6 +82,8 @@ def tab_wind(row: dict):
              ("空箱数", s.get("空箱数", 0)),
              ("Weibull k", s.get("Weibull_k", "-")),
              ("Weibull c", s.get("Weibull_c", "-"))])
+    kpi_row([("理论容量因子", f"{s.get('理论容量因子', 0):.4f}"),
+             ("容量因子差距", f"{s.get('容量因子差距', 0):.4f}")])
 
     col1, col2 = st.columns(2)
     with col1:

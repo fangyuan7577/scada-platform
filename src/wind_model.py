@@ -75,6 +75,36 @@ def weibull_theoretical_energy(k: float, c: float, rated_kw: float = C.WIND_RATE
 
     E = hours · ∫ P(v) · f_weibull(v) dv，积分区间 [v_in, v_out]。
     """
+    return _weibull_energy_impl(k, c, rated_kw, hours)
+
+
+def capacity_factor_gap(speed, actual_power_kw, rated_kw: float = C.WIND_RATED_KW,
+                        hours: float = 8760.0) -> dict:
+    """Weibull 理论容量因子 vs 实际容量因子对标（口径见 docs/FORMULAS.md §1.7）。
+
+    - cf_theoretical：由风速 Weibull 分布积分功率曲线得理论年发电量 / (额定×时长)，
+      代表"若机组按理论曲线满性能运行、无停机/限电/欠性能"的容量因子。
+    - cf_actual：实测功率容量因子。
+    - gap = cf_theoretical − cf_actual；gap_ratio = gap / cf_theoretical。
+    理论≥实际为正常（实际含各类损失）；若实际 > 理论，说明功率曲线或数据存在异常（负 gap）。
+    """
+    v = np.asarray(speed, dtype=float)
+    p = np.asarray(actual_power_kw, dtype=float)
+    wf = fit_weibull(v)
+    e_theo = weibull_theoretical_energy(wf["k"], wf["c"], rated_kw=rated_kw, hours=hours)
+    cf_theo = e_theo / (rated_kw * hours) if rated_kw > 0 and hours > 0 else 0.0
+    cf_act = M.capacity_factor(p, rated_kw, n_hours=hours)
+    gap = cf_theo - cf_act
+    return {
+        "cf_theoretical": round(float(cf_theo), 4),
+        "cf_actual": round(float(cf_act), 4),
+        "gap": round(float(gap), 4),
+        "gap_ratio": round(float(gap / cf_theo), 4) if cf_theo > 0 else 0.0,
+    }
+
+
+def _weibull_energy_impl(k, c, rated_kw, hours) -> float:
+    """weibull_theoretical_energy 的实现（供内部复用）。"""
     if not np.isfinite(k) or not np.isfinite(c) or c <= 0 or k <= 0:
         return 0.0
 
@@ -198,6 +228,10 @@ def evaluate_wind(df: pd.DataFrame, power_col: str = "power_kw",
     wf = fit_weibull(df[speed_col].to_numpy(dtype=float))
     summary["Weibull_k"] = wf["k"]
     summary["Weibull_c"] = wf["c"]
+    # 理论容量因子 vs 实际容量因子对标（gap 为正表示实际受损失影响）
+    cg = capacity_factor_gap(df[speed_col], df[power_col], rated_kw=rated_kw)
+    summary["理论容量因子"] = cg["cf_theoretical"]
+    summary["容量因子差距"] = cg["gap"]
     return {
         "bin_table": table,
         "curve": curve,

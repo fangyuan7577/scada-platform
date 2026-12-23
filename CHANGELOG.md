@@ -2,6 +2,21 @@
 
 本文件记录《新能源场站 SCADA 性能评估与异常诊断平台》的版本变更。
 
+## v0.1.21
+
+### 新增（Weibull 理论容量因子对标）
+- 新增 `wind_model.capacity_factor_gap(speed, actual_power)`：理论容量因子（Weibull 积分）vs 实际容量因子，
+  输出 `cf_theoretical/cf_actual/gap/gap_ratio`；实际 ≤ 理论，gap 即损失能量占比。
+- `evaluate_wind.summary` 增 `理论容量因子` / `容量因子差距`（向后兼容）；看板 Tab2 增显示。
+- 内部重构 `weibull_theoretical_energy` → `_weibull_energy_impl`，行为不变（quad vs 网格一致性回归通过）。
+- 实测：理论 CF≈0.290、实际 CF≈0.256、gap≈0.0345（≈11.9%，与损失率同量级，合理）。
+- 新增 `tests/test_cf_gap.py` 6 用例，**198 passed + 1 skipped**；`docs/FORMULAS.md` §1.7。
+- **说明**：本轮原计划做「限电功率平坦截断佐证」，但合成数据限电为随机 cap 而非平坦平台
+  （383 个不同功率值），平坦检测在此数据上收益极低且易伤 precision，故按"不为指标硬凑"纪律改做本目标。
+
+### 指标（seed=42，未回归）
+- 风电 F1 0.982 / 损失 505,553.0 kWh；光伏 F1 0.963 / 损失 161,330.9 kWh。
+
 ## v0.1.20
 
 ### 重构（报告参数收敛为 dataclass，向后兼容）
