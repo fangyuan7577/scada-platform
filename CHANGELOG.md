@@ -2,6 +2,23 @@
 
 本文件记录《新能源场站 SCADA 性能评估与异常诊断平台》的版本变更。
 
+## v0.1.34
+
+### 修复（风电缺 `status` 列时把限电/欠性能/停机样本纳入功率曲线拟合；本次经授权改动了 `src/wind_model.py`）
+- **缺陷（实测，seed=42 全年）**：`filter_operating` 只在 `status` 列存在时按 `status==0` 过滤；缺 `status` 时钟该过滤被跳过，
+  约 876 条限电/欠性能/停机样本全部进入分箱中位数 → 曲线在若干风速箱被压偏（`max |Δ|` **20.9 kW**）、R² 0.9694→**0.9263**，且无降级标记。
+- **修法**：新增 `wind_model.fit_robust_curve(df)` —— 先用全部功率>0 样本拟合，再按残差 `resid < −k·P_rated`（k=`DRIFT_UNDERPERF_RATIO`=0.15，与欠性能判据同源）
+  迭代筛掉显著偏低点（最多 3 轮；筛空则保留上一轮）。缺 status 时 `evaluate_wind` 走稳健拟合 + 内点重拟分箱表；有 status 时逐行不变。
+  返回 `degraded=["status"]`；`summary` 新增 `曲线拟合样本数`；R²（缺 status 时）在内点上计算并在口径中说明。
+- **修后（缺 status 全年）**：R² **0.9946**、内点 7066 / 7385；与完整列曲线 `max |Δ|` **4.47 kW**、`mean |Δ|` 0.73；
+  损失 491,822.5→**504,686 kWh**（完整列 505,553）；F1 仍 0.6133（缺状态码的限电/欠绩效判据不可用，是既有降级边界）。
+- **有 status 时**：曲线/CF/F1/损失逐项不变（R² 0.9694、F1 0.9823、505,553.0 kWh）；`degraded=[]`。不依赖 `true_label`。
+- 新增 `tests/test_missing_status_curve.py` 12 用例；**328 passed + 1 skipped**；FORMULAS §1.10；README §9 同步。
+- 未改任何阈值/常数（复用 `DRIFT_UNDERPERF_RATIO`）；`ffill`/`zero` 等无关路径未动。
+
+### 指标（seed=42，未回归）
+- 风电 F1 0.9823 / 损失 505,553.0 kWh；光伏 F1 0.9630 / 损失 161,330.9 kWh。
+
 ## v0.1.33
 
 ### 修复（PR 温度灵敏度不可得时返回全 0；本次经授权改动了 `src/pv_model.py`）

@@ -189,9 +189,47 @@ def theoretical_power(speed, curve: pd.DataFrame) -> np.ndarray:
     return out
 
 
+def fit_robust_curve(df: pd.DataFrame, speed_col: str = "wind_speed",
+                     power_col: str = "power_kw", rated_kw: float = C.WIND_RATED_KW,
+                     max_iter: int = 3, k: float = C.DRIFT_UNDERPERF_RATIO) -> dict:
+    """缺 `status` 列时的稳健功率曲线拟合（v0.1.34，见 docs/FORMULAS.md §1.10）。
+
+    没有状态码时无法用 `filter_operating` 排除限电/欠性能/停机样本，只能先用全部有功率
+    样本拟合，再按「残差显著为负」（resid < −k·P_rated，k 与欠性能判据同源）迭代筛掉异常点。
+    返回 {table, curve, keep_mask}；keep_mask 是传入 df 行索引上的布尔数组（拟合内点）。
+    """
+    idx = df.index
+    has_power = df[power_col].notna() & (df[power_col] > 0) & df[speed_col].notna()
+    candidates = has_power.copy()
+    table = bin_power_curve(df.loc[candidates], speed_col=speed_col, power_col=power_col)
+    curve = fit_theoretical_curve(table, rated_kw=rated_kw)
+    for _ in range(max(0, max_iter)):
+        if candidates.sum() == 0:
+            break
+        theo = theoretical_power(df.loc[candidates, speed_col].to_numpy(dtype=float), curve)
+        resid = df.loc[candidates, power_col].to_numpy(dtype=float) - theo
+        keep = resid >= -k * rated_kw
+        new_candidates = pd.Series(False, index=idx)
+        new_candidates.loc[df.loc[candidates].index[keep]] = True
+        if new_candidates.equals(candidates):
+            break
+        try_curve = fit_theoretical_curve(
+            bin_power_curve(df.loc[new_candidates], speed_col=speed_col, power_col=power_col),
+            rated_kw=rated_kw)
+        if try_curve.empty:
+            break          # 筛没了就保留上一轮结果，不返回空曲线
+        candidates, curve = new_candidates, try_curve
+        table = bin_power_curve(df.loc[candidates], speed_col=speed_col, power_col=power_col)
+    return {"table": table, "curve": curve, "keep_mask": candidates}
+
+
 def evaluate_wind(df: pd.DataFrame, power_col: str = "power_kw",
                   speed_col: str = "wind_speed", rated_kw: float = C.WIND_RATED_KW) -> dict:
-    """完整风电评估，返回分箱表、理论曲线、残差与运行指标。"""
+    """完整风电评估，返回分箱表、理论曲线、残差与运行指标。
+
+    缺 `status` 列（v0.1.34）：无法按状态码筛选正常运行样本 → 用残差筛异常点的稳健拟合
+    （`fit_robust_curve`），并在返回字典 `degraded=["status"]` 标记；有 status 时逐行不变。
+    """
     if df is None or len(df) == 0:
         return {"bin_table": pd.DataFrame(), "curve": pd.DataFrame(),
                 "residuals": np.array([]), "summary": {}}
@@ -201,18 +239,26 @@ def evaluate_wind(df: pd.DataFrame, power_col: str = "power_kw",
                 "residuals": np.array([]), "theoretical": np.zeros(len(df)),
                 "summary": {}}
 
-    op = filter_operating(df, power_col=power_col)
-    table = bin_power_curve(op, speed_col=speed_col, power_col=power_col)
-    curve = fit_theoretical_curve(table, rated_kw=rated_kw)
+    has_status = "status" in df.columns
+    if has_status:
+        op = filter_operating(df, power_col=power_col)
+        table = bin_power_curve(op, speed_col=speed_col, power_col=power_col)
+        curve = fit_theoretical_curve(table, rated_kw=rated_kw)
+        fit_mask = op.index
+    else:
+        robust = fit_robust_curve(df, speed_col=speed_col, power_col=power_col, rated_kw=rated_kw)
+        table, curve, keep = robust["table"], robust["curve"], robust["keep_mask"]
+        fit_mask = df.index[keep.to_numpy()]
 
     theo_all = theoretical_power(df[speed_col].to_numpy(dtype=float), curve)
     resid = df[power_col].to_numpy(dtype=float) - theo_all
 
-    # 仅在运行样本上计算拟合优度
+    # 拟合优度：有 status 时只在正常运行样本上算（原口径）；缺 status 时在拟合内点上算
     op_mask = df[power_col].notna() & (df[power_col] > 0)
-    if "status" in df.columns:
+    if has_status:
         op_mask &= df["status"] == C.STATUS_NORMAL
-    r2 = M.r2_score_np(df.loc[op_mask, power_col], theo_all[op_mask.to_numpy()]) if op_mask.any() else 0.0
+    r2_mask = op_mask if has_status else df.index.isin(fit_mask)
+    r2 = M.r2_score_np(df.loc[r2_mask, power_col], theo_all[np.asarray(r2_mask)]) if r2_mask.any() else 0.0
 
     cf = M.capacity_factor(df[power_col], rated_kw)
     full_hours = M.equivalent_full_load_hours(df[power_col], rated_kw)
@@ -224,6 +270,7 @@ def evaluate_wind(df: pd.DataFrame, power_col: str = "power_kw",
         "功率曲线R2": round(r2, 4),
         "运行样本数": int(op_mask.sum()),
         "总分箱数": int(len(table)),
+        "曲线拟合样本数": int(len(fit_mask)),
     }
     # 分箱质量诊断（新增键，向后兼容）
     bq = bin_quality(table)
@@ -245,6 +292,7 @@ def evaluate_wind(df: pd.DataFrame, power_col: str = "power_kw",
         "residuals": resid,
         "theoretical": theo_all,
         "summary": summary,
+        "degraded": [] if has_status else ["status"],
     }
 
 

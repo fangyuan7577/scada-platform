@@ -72,7 +72,7 @@ scada-platform/
 │   ├── loss_econ.py     # 损失电量与金额
 │   ├── report.py        # CSV/HTML 报告导出
 │   └── pipeline.py      # 端到端编排
-├── tests/               # pytest（当前 316 passed + 1 skipped，见第 6.2 节命令）
+├── tests/               # pytest（当前 328 passed + 1 skipped，见第 6.2 节命令）
 ├── data/                # 生成的 CSV
 ├── reports/             # 导出的报告（运行时生成）
 └── docs/FORMULAS.md     # 公式与源码/测试对照
@@ -236,8 +236,13 @@ scripts\run_app.bat
   - 缺 `dc_power_kw` 时 `evaluate_pv.summary["逆变器效率均值"]` 为 `None`（看板显示「不可得」），「列存在但全夜间无有效值」仍为 0.0（v0.1.30）。
   - `pr_temp_sensitivity` 在缺 `module_temp` / `poa`、空输入、全夜间或全 NaN 时不再返回全 0：`gamma_*`/`spread_pp` 为 `None`、
     `n_samples=0`、`available=False`，看板 Tab3 显示不可得提示而非 0.00 百分点（v0.1.33）。
+  - 风电缺 `status` 列：`evaluate_wind` 不再把限电/欠性能/停机样本直接纳入功率曲线拟合，改用残差迭代筛点的稳健拟合
+    （`fit_robust_curve`，残差 < −0.15·P_rated 视为异常；不依赖 `true_label`），返回 `degraded=["status"]`；
+    曲线与完整列曲线 max |Δ| 20.9→4.47 kW、内点 R² 0.9946（旧 0.9263）、损失 491,822→504,686（完整列 505,553）。
+    缺状态码的能力边界不变：限电/降容/欠性能召回仍为 0（依赖状态码），F1 0.6133。有 `status` 时逐行不变（v0.1.34）。
 
-> **剩余的静默问题（已登记，见 NEXT_PROMPT）**：`wind_model.evaluate_wind` 在缺 `status` 列时拟合功率曲线会把限电/欠性能/停机样本也纳入正常运行样本（无降级提示）。
+> **尚未修复的候选（见 NEXT_PROMPT）**：`loss_econ.compute_pv_loss` 在缺 `inverter_status` 列时 `status` 被当成全 0（正常），
+> `design_pr` 用全部白天样本 PR 的中位（0.9057）而非正常白天样本中位（0.9128）→ 完整列损失 161,330.9 变成缺列 152,391.2（差 5.5%），且无降级标记。
 
 > **健壮性 / 无数据兜底**：看板经 `src/ui_guard.check_analysis_inputs` 前置校验——空表、缺必需列、无有效时间列等**阻断级问题**
 > 会给出明确提示并停止分析（不白屏、不抛栈）；样本过少（<24 行）或时间跨度不足（<2 天）仅提示「结论仅供参考」但允许分析；
@@ -251,7 +256,7 @@ scripts\run_app.bat
 |---|---|
 | `python -m src.synth_data` | 生成 `data/sample_wind.csv`、`data/sample_pv.csv` |
 | `streamlit run app.py` | 五页签看板（数据概览 / 评估 / 异常 / 损失 / 报告；含月度损失报表下载） |
-| `pytest -q` | 316 passed + 1 skipped（skip=本机无 docker 的实际构建） |
+| `pytest -q` | 328 passed + 1 skipped（skip=本机无 docker 的实际构建） |
 | `src.pipeline.run_wind_pipeline` / `run_pv_pipeline` | 返回统一字典，含 `monthly_report` 与光伏 `low_pr_diag` |
 | `src.report.export_all` | 导出汇总 CSV / 异常清单 CSV / 月度损失 / 低 PR / HTML 简报 |
 | `src.report.export_quality` | 导出数据质量报告 CSV |

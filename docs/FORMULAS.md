@@ -95,6 +95,23 @@ gap_ratio      = gap / cf_theoretical
 - 修后恒等式 `summary["容量因子差距"] == summary["理论容量因子"] − summary["容量因子"]` 对 300/2000/8760 h 均成立（§1.7 测试）。
 - 显式传 `hours=` 仍按调用者给的时长（向后兼容）；全年 8760 行三指标与修复前完全一致（0.2901 / 0.2556 / 0.0345）。
 
+### 1.10 缺 status 列时的稳健曲线拟合（v0.1.34，经用户授权改 `wind_model.py`）
+
+原文件：`src/wind_model.py::fit_robust_curve` / `evaluate_wind` / 测试：`tests/test_missing_status_curve.py`
+
+- **缺陷（实测，seed=42 全年）**：有 `status` 时 `filter_operating` 只用 `status==0` 的正常样本拟合曲线；
+  缺 `status` 时该过滤被跳过（`if status_col in out.columns`），限电/欠性能/停机样本（约 876 条）全部进入分箱中位数 →
+  曲线在若干风速箱被压偏（max |Δ| 20.9 kW）、R² 0.9694→0.9263，且无任何降级标记。
+- **修法（仅缺 status 分支）**：`fit_robust_curve` 先用全部功率>0 样本拟合，再按残差 `resid < −k·P_rated`
+  （k=`DRIFT_UNDERPERF_RATIO`=0.15，与欠性能判据同源，不改阈值）迭代筛掉显著偏低点，最多 3 轮至内点集合不再变化；
+  筛空则保留上一轮结果。随后曲线/分箱表只用内点重拟。返回 `degraded=["status"]`（`evaluate_wind`）。
+- **修后（缺 status 全年）**：R²（在内点上）0.9946、内点 7066 / 7385；理论曲线与完整列曲线的 max |Δ| 20.90→4.47 kW、mean |Δ| 2.18→0.73 kW；
+  风电 F1 仍 0.6133（缺 status → curtailment/underperform 判据不可用，是既有降级边界）、drift 召回 0.6857；损失 504,686 kWh（原 491,822.5）。
+- **有 status 时逐行不变**：仍为 `filter_operating` 原路径，曲线/max CF 0.2901、F1 0.9823、loss 505,553.0、R² 0.9694 与之前一致；
+  `degraded=[]`。`summary` 新增 `曲线拟合样本数`（有 status 时 = 运行正常样本数 6616）。
+- **可见降级**：`evaluate_wind` 结果键 `degraded=["status"]`；pipeline 已有汇总逻辑把它并入 `degraded`/KPI `诊断降级字段`；
+  `anomaly.detect_wind` 自身的 `attrs["degraded"]` 仍按缺失列标记（两处都有 status）。
+
 ### 1.8 功率曲线拟合优度 R²
 原文件：`src/metrics.py::r2_score_np` / 测试：`tests/test_wind.py::test_r2_perfect`
 
