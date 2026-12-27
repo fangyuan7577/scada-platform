@@ -52,6 +52,12 @@ def _has_cols(df: pd.DataFrame, *names: str) -> bool:
     return all(c in df.columns for c in names)
 
 
+def _mark_degraded(out: pd.DataFrame, cols) -> pd.DataFrame:
+    """把缺失的诊断字段写进 `out.attrs['degraded']`，让降级可见（不静默把缺列当 0）。"""
+    out.attrs["degraded"] = list(cols)
+    return out
+
+
 def _if_scores(X: np.ndarray, seed: int = C.RANDOM_SEED) -> np.ndarray:
     """IsolationForest 异常分数（越高越异常，归一化到 0~1）。"""
     if X.shape[0] < 10:
@@ -83,19 +89,26 @@ def detect_wind(df: pd.DataFrame, ev: dict | None = None) -> pd.DataFrame:
     if n == 0:
         out["pred_label"] = pred
         out["anomaly_score"] = score
-        return out
+        return _mark_degraded(out, [])
 
     # 必要条件：风速与功率。缺失则无法诊断，全部按 normal 返回并给出提示列。
     if not _has_cols(out, "wind_speed", "power_kw"):
         out["pred_label"] = pred
         out["anomaly_score"] = score
-        return out
+        missing = [c for c in ("wind_speed", "power_kw") if c not in df.columns]
+        return _mark_degraded(out, missing)
 
     ws = _col(out, "wind_speed")
     power = _col(out, "power_kw")
-    rpm = _col(out, "rotor_rpm")
-    status = out["status"].to_numpy() if "status" in out.columns else np.zeros(n, dtype=int)
+    # 缺 rotor_rpm 时不能当 0：0 会落入「转速≈0」的掩蔽漂移 / 停机判据 → 静默过度诊断。
+    # 因此只用空数组占位，凡依赖转速的判据在缺列时显式跳过。
     has_rpm = "rotor_rpm" in out.columns
+    rpm = _col(out, "rotor_rpm") if has_rpm else np.full(n, np.nan, dtype=float)
+    status = out["status"].to_numpy() if "status" in out.columns else np.zeros(n, dtype=int)
+    has_status = "status" in out.columns
+    # 缺 status 时不能把「缺失」当「状态正常」：凡以 status==NORMAL 为前提的判据
+    # （掩蔽式漂移）必须显式跳过；不依赖状态的残差类判据照常启用。
+    status_normal = (status == C.STATUS_NORMAL) if has_status else np.ones(n, dtype=bool)
 
     # 1) 拟合理论功率曲线（仅用正常运行样本，不用 true_label）；可复用外部已算结果
     _ev = ev if ev is not None else WM.evaluate_wind(out)
@@ -109,8 +122,10 @@ def detect_wind(df: pd.DataFrame, ev: dict | None = None) -> pd.DataFrame:
         ws_implied = _interp_curve(rpm[op_mask], ws[op_mask], rpm)
         ws_resid = ws - ws_implied
 
-    # IsolationForest 多维打分（不含任何真实标签）
-    feat = np.column_stack([resid, ws, power, rpm, ws_resid])
+    # IsolationForest 多维打分（不含任何真实标签）；缺 rotor_rpm 时只用 4 个可用维度
+    # （有 rpm 时保持原有特征顺序，保证行为与修复前逐行一致）
+    cols_if = [resid, ws, power] + ([rpm] if has_rpm else []) + [ws_resid]
+    feat = np.column_stack(cols_if)
     if_score = _if_scores(feat)
     score = np.maximum(score, if_score)
 
@@ -118,12 +133,14 @@ def detect_wind(df: pd.DataFrame, ev: dict | None = None) -> pd.DataFrame:
     # 掩蔽式传感器漂移：低风速经正偏后越过切入，测得风速≥切入但功率≈0、转速≈0，
     #   而 SCADA 状态仍为正常。真停机 status==2，故以「状态正常」区分，避免误判。
     #   必须在停机规则前判定，否则会先落入 shutdown 分支。
-    m_masked = ((status == C.STATUS_NORMAL) & (power <= 1.0) &
+    #   缺 rotor_rpm 或 status 时显式跳过：不能把缺失当 0/正常（否则正常近切入样本会被误判为漂移）。
+    m_masked = (has_rpm & has_status & (status == C.STATUS_NORMAL) & (power <= 1.0) &
                 (ws >= C.WIND_CUT_IN) & (rpm <= 0.5))
     pred[m_masked] = "sensor_drift"
 
-    # shutdown：状态停机，或功率≈0 且风速达切入、转速停止
-    m_shutdown = (status == C.STATUS_SHUTDOWN) | ((power <= 1.0) & (ws >= C.WIND_CUT_IN) & (rpm <= 0.5))
+    # shutdown：状态停机，或功率≈0 且风速达切入、转速停止（转速判据缺 rotor_rpm 时跳过）
+    m_shutdown = ((status == C.STATUS_SHUTDOWN) |
+                  (has_rpm & (power <= 1.0) & (ws >= C.WIND_CUT_IN) & (rpm <= 0.5)))
     pred[m_shutdown & (pred == "normal")] = "shutdown"
     # curtailment：状态码限电
     m_curtail = (status == C.STATUS_CURTAIL)
@@ -132,10 +149,11 @@ def detect_wind(df: pd.DataFrame, ev: dict | None = None) -> pd.DataFrame:
     # sensor_drift：状态正常但风速读数与转速/功率关系显著不一致（测量偏差）
     #   典型：未满发时风速虚高（ws_resid 偏大，转速无法对应），或功率残差显著为负
     #   注：满发附近转速饱和，ws_resid 会自然偏大，故仅在功率未满发时启用该判据
+    #   缺 rotor_rpm 时 ws_resid 不可得，只保留「功率残差显著为负」这一条（不依赖转速）。
     under_kw = C.DRIFT_UNDERPERF_RATIO * C.WIND_RATED_KW
-    m_drift = ((status == C.STATUS_NORMAL) & (ws >= C.WIND_CUT_IN) &
-               (((power < 0.9 * C.WIND_RATED_KW) & (ws_resid > C.DRIFT_WS_RESID_MPS)) |
-                (resid < -under_kw)))
+    m_ws_resid = (has_rpm & (power < 0.9 * C.WIND_RATED_KW) & (ws_resid > C.DRIFT_WS_RESID_MPS))
+    m_drift = (status_normal & (ws >= C.WIND_CUT_IN) &
+               (m_ws_resid | (resid < -under_kw)))
     pred[m_drift & (pred == "normal")] = "sensor_drift"
 
     # underperform：降容状态 或 残差显著为负（未归入漂移/停机/限电）
@@ -151,7 +169,8 @@ def detect_wind(df: pd.DataFrame, ev: dict | None = None) -> pd.DataFrame:
     out["pred_label"] = pred
     out["anomaly_score"] = np.round(score, 4)
     out["residual_kw"] = np.round(resid, 3)
-    return out
+    missing = [c for c in ("rotor_rpm", "status") if c not in df.columns]
+    return _mark_degraded(out, missing)
 
 
 # ----------------------------------------------------------------------

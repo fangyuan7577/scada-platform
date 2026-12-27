@@ -143,6 +143,7 @@ class ReportInputs:
     attribution_frame: pd.DataFrame | None = None
     chart_html: str | None = None
     kind: str = "wind"
+    degraded: list | None = None
 
 
 def _to_inputs(inputs: ReportInputs | None, kwargs: dict) -> ReportInputs:
@@ -180,6 +181,16 @@ def export_html_report(path, *, inputs: ReportInputs | None = None,
         for k, v in per_recall.items()
     )
 
+    # 诊断降级提示：缺可选诊断列时在简报顶部明示（不静默失败）
+    degraded = inputs.degraded or []
+    degraded_html = ""
+    if degraded:
+        degraded_html = (
+            '<div class="disclaimer">诊断降级：数据缺少可选列 '
+            + html.escape("、".join(str(c) for c in degraded))
+            + '，依赖这些列的判据已跳过，检测能力下降，相关结论仅供参考。</div>'
+        )
+
     # 风机质量/风资源小节（仅风电），无 quality 时给占位
     if quality:
         qual_html = _kpi_html(quality)
@@ -216,6 +227,7 @@ table.tbl th{{background:#eff6ff;}}
 .footer{{margin-top:28px;color:#9ca3af;font-size:12px;border-top:1px solid #e5e7eb;padding-top:10px;}}
 </style></head><body>
 <div class="disclaimer">⚠️ {html.escape(DISCLAIMER)} 数据来源：内置合成 SCADA 数据生成器。</div>
+{degraded_html}
 <h1>{html.escape(title)}</h1>
 <p>场站类型：{html.escape(kind)} ｜ 生成时间：{pd.Timestamp.now().strftime('%Y-%m-%d %H:%M:%S')}</p>
 
@@ -271,7 +283,8 @@ def export_all(df_loss: pd.DataFrame, metrics: dict = None, loss_summary: dict =
                data_quality=None,
                recoverable: dict | None = None,
                attribution_frame: pd.DataFrame | None = None,
-               inputs: ReportInputs | None = None) -> dict:
+               inputs: ReportInputs | None = None,
+               degraded: list | None = None) -> dict:
     """一次性导出报告，返回路径字典。
 
     推荐：`export_all(df_loss, out_dir=..., inputs=ReportInputs(...))`。
@@ -288,6 +301,7 @@ def export_all(df_loss: pd.DataFrame, metrics: dict = None, loss_summary: dict =
         recoverable = inputs.recoverable if inputs.recoverable is not None else recoverable
         chart_html = inputs.chart_html if inputs.chart_html is not None else chart_html
         attribution_frame = inputs.attribution_frame if inputs.attribution_frame is not None else attribution_frame
+        degraded = inputs.degraded if inputs.degraded is not None else degraded
     metrics = metrics or {}
     loss_summary = loss_summary or {}
     out = ensure_dir(out_dir)
@@ -315,6 +329,7 @@ def export_all(df_loss: pd.DataFrame, metrics: dict = None, loss_summary: dict =
             kpis=kpis, metrics=metrics, loss_summary=loss_summary,
             anomaly_by_cat=anomaly_by_cat, monthly_loss=monthly_loss, low_pr=low_pr,
             quality=quality, data_quality=data_quality, recoverable=recoverable,
-            attribution_frame=attribution_frame, chart_html=chart_html, kind=kind))
+            attribution_frame=attribution_frame, chart_html=chart_html, kind=kind,
+            degraded=degraded))
     paths["html"] = html_path
     return paths

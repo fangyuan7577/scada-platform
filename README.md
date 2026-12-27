@@ -72,7 +72,7 @@ scada-platform/
 │   ├── loss_econ.py     # 损失电量与金额
 │   ├── report.py        # CSV/HTML 报告导出
 │   └── pipeline.py      # 端到端编排
-├── tests/               # pytest（当前 241 passed + 1 skipped，见第 6.2 节命令）
+├── tests/               # pytest（当前 254 passed + 1 skipped，见第 6.2 节命令）
 ├── data/                # 生成的 CSV
 ├── reports/             # 导出的报告（运行时生成）
 └── docs/FORMULAS.md     # 公式与源码/测试对照
@@ -221,7 +221,10 @@ scripts\run_app.bat
 - 传感器漂移识别召回偏低（尤其光伏），需更多特征/时序模型提升。
 - `true_label` 仅用于离线评估，生产中不可得。
 - 上传 CSV 只做**列名与时间列**的最低校验（`io_utils.validate_schema`）；不做单位/量纲/时区一致性校验，也不做跨文件对齐。
-- 缺可选列（如风电 `rotor_rpm`、光伏 `ghi`/`dc_power_kw`）时，对应判据会**降级跳过**，而非报错——此时检测能力下降但流程不中断。
+- 缺可选列时**对应判据显式跳过、不取默认值冒充**，并在 `attrs["degraded"]` / `kpis["诊断降级字段"]` / CLI JSON `degraded` / 看板警告 / HTML 简报顶部提示块中**可见降级**（v0.1.27）：
+  风电缺 `rotor_rpm` 时掩蔽式漂移、转速-风速一致性判据、停机转速分支跳过（保留功率残差判据），全年 F1 0.9823→0.9714、drift 召回 0.80→0.5829、normal→drift 11→0；
+  缺 `status` 时掩蔽漂移与状态码判据跳过（限电/欠性能不可识别，F1 0.6133）。**仍然存在的未修复项**：光伏缺 `module_temp` 时产额判据退回未温度归一化基准（实测 normal→drift 120 条，待授权/后续修复）；
+  光伏缺 `dc_power_kw` 时 `dc_yield=0` 触发大量漂移误报（3312 条，待授权/后续修复）；缺 `ghi` 时 GHI 判据已正确跳过。
 
 > **健壮性 / 无数据兜底**：看板经 `src/ui_guard.check_analysis_inputs` 前置校验——空表、缺必需列、无有效时间列等**阻断级问题**
 > 会给出明确提示并停止分析（不白屏、不抛栈）；样本过少（<24 行）或时间跨度不足（<2 天）仅提示「结论仅供参考」但允许分析；
@@ -235,7 +238,7 @@ scripts\run_app.bat
 |---|---|
 | `python -m src.synth_data` | 生成 `data/sample_wind.csv`、`data/sample_pv.csv` |
 | `streamlit run app.py` | 五页签看板（数据概览 / 评估 / 异常 / 损失 / 报告；含月度损失报表下载） |
-| `pytest -q` | 241 passed + 1 skipped（skip=本机无 docker 的实际构建） |
+| `pytest -q` | 254 passed + 1 skipped（skip=本机无 docker 的实际构建） |
 | `src.pipeline.run_wind_pipeline` / `run_pv_pipeline` | 返回统一字典，含 `monthly_report` 与光伏 `low_pr_diag` |
 | `src.report.export_all` | 导出汇总 CSV / 异常清单 CSV / 月度损失 / 低 PR / HTML 简报 |
 | `src.report.export_quality` | 导出数据质量报告 CSV |

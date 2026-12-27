@@ -21,14 +21,18 @@ def _assemble(kind: str, det, quality, ev, metrics, loss_df,
     """汇总各模块结果为统一字典（风电/光伏共用）。"""
     loss_sum = LE.loss_summary(loss_df, cat)
     kpis = dict(ev["summary"])
+    # 缺失可选诊断列时，anomaly 会在 attrs["degraded"] 记下被跳过的判据依赖列（不静默）
+    degraded = list(det.attrs.get("degraded", []))
     kpis.update({
         "记录数": len(det),
         "异常记录数": int((det["pred_label"] != "normal").sum()),
         "二分类F1": round(metrics["binary"].get("f1", 0.0), 4),
         "多分类MacroF1": round(metrics["multiclass"].get("macro_f1", 0.0), 4),
+        "诊断降级字段": "、".join(degraded) if degraded else "无",
     })
     return {
         "kind": kind, "df": det, "quality": quality, "eval": ev,
+        "degraded": degraded,
         "metrics": metrics, "loss_df": loss_df, "loss_summary": loss_sum,
         "loss_by_cat": LE.aggregate_by_category(loss_df),
         "loss_by_day": LE.aggregate_by_period(loss_df, "D"),

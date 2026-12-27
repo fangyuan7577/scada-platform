@@ -36,6 +36,11 @@ def kpi_row(items):
 # ----------------------------------------------------------------------
 def tab_overview(row: dict):
     st.subheader("数据概览")
+    # 诊断降级提示：缺可选诊断列时对应判据已跳过（检测能力下降，流程不中断）
+    degraded = row.get("degraded") or []
+    if degraded:
+        st.warning(f"诊断降级：数据缺少可选列 {', '.join(degraded)}，依赖这些列的判据已跳过"
+                   "（检测能力下降，结论仅供参考）。")
     df = row["df"]
     q = row["quality"]
     miss = np.mean(list(q.missing_rate.values())) if q.missing_rate else 0.0
@@ -211,6 +216,10 @@ def tab_pv(row: dict):
 # ----------------------------------------------------------------------
 def tab_anomaly(row: dict):
     st.subheader("异常诊断")
+    # 诊断降级可见：缺可选诊断列 → 对应判据已跳过，避免把降级结果当完整诊断
+    degraded = row.get("degraded") or []
+    if degraded:
+        st.warning(f"诊断降级：缺少可选列 {', '.join(degraded)}，依赖这些列的判据已跳过，检测能力下降（结论仅供参考）。")
     df = row["df"]
     metrics = row["metrics"]
     b = metrics["binary"]
@@ -376,7 +385,7 @@ def tab_report(row: dict, kind: str):
                 data_quality=row.get("quality"), quality=_wind_quality(row, kind),
                 recoverable=row.get("recoverable"),
                 attribution_frame=AN.attribution_frame(row.get("attribution") or {}),
-                kind=kind))
+                kind=kind, degraded=row.get("degraded")))
         st.download_button("⬇ HTML 简报", html.read_bytes(),
                            file_name=f"report_{kind}.html", mime="text/html",
                            use_container_width=True)

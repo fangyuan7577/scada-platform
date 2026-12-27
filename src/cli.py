@@ -64,6 +64,7 @@ def cmd_analyze(args) -> int:
         "macro_f1": round(mc.get("macro_f1", 0.0), 4),
         "loss_kwh": res["loss_summary"].get("总损失电量_kWh", 0.0),
         "loss_yuan": res["loss_summary"].get("总损失金额_元", 0.0),
+        "degraded": res.get("degraded", []),
     }
     print(json.dumps(out, ensure_ascii=False))
     return 0
@@ -78,7 +79,8 @@ def cmd_report(args) -> int:
             kpis=res["kpis"], metrics=res["metrics"], loss_summary=res["loss_summary"],
             low_pr=res.get("low_pr_diag"), quality=_wind_quality(res),
             data_quality=res.get("quality"), recoverable=res.get("recoverable"),
-            attribution_frame=AN.attribution_frame(res.get("attribution") or {}), kind=args.kind))
+            attribution_frame=AN.attribution_frame(res.get("attribution") or {}), kind=args.kind,
+            degraded=res.get("degraded")))
     print(json.dumps({k: str(v) for k, v in paths.items()}, ensure_ascii=False))
     return 0
 

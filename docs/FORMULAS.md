@@ -220,6 +220,25 @@ ratio_i  = dc_yield_i / (k · derate_i)        （温度归一化产额，≈1 �
 - `PV_UNDER_INV_EFF=0.85`、`PV_DAY_POA_MIN=100 W/m²`。
 - **可观测上限说明**：175 条漂移中 87 条位于夜间（POA≈0，无发电信号），物理不可观测；故光伏 drift 召回上限约 0.50，无法达到 0.60。
 
+### 3.4 缺可选诊断列时的降级口径（v0.1.27，经用户授权改诊断文件）
+
+原文件：`src/anomaly.py::detect_wind` / `_mark_degraded` / 测试：`tests/test_missing_columns.py`
+
+**原则**：缺列 ≠ 取 0 ≠ 取「正常」。任何依赖缺失列的判据必须显式跳过，并在结果里留下可见的降级标记。
+
+| 缺失列 | 必须跳过的判据 | 仍可用的判据 | 降级标记 |
+|---|---|---|---|
+| `rotor_rpm`（风电） | 掩蔽式漂移（`power≈0 ∧ ws≥v_in ∧ rpm≈0 ∧ status==NORMAL`）；`ws_resid>1.5` 一致性判据；停机规则的转速分支 | 功率残差类漂移（`resid<−0.15·P_rated`）、状态码停机/限电/降容、残差欠性能 | `attrs["degraded"]` 含 `rotor_rpm` |
+| `status`（风电） | 掩蔽式漂移（其前提 `status==NORMAL` 不可验证）；依赖状态码的限电/降容判据 | 功率残差类判据、功率≈0 且风速≥切入且转速≈0 的停机判据 | `attrs["degraded"]` 含 `status` |
+
+- **为什么不能填默认值**：`_col(out,"rotor_rpm")` 缺列返回全 0，会被当成「转速=0」直接命中掩蔽漂移与停机分支。
+  实测 2000 h 子集缺 `rotor_rpm` 时 normal→drift 误报 6→83；全年缺 `rotor_rpm` 时 F1 0.9823→0.9714、normal→drift 11→0（精度升但召回降，属可观测判据减少，**不是**修复带来的假提升）。
+- **修后全年（缺 `rotor_rpm`，seed=42）**：precision 1.000、F1 0.9714、drift 召回 0.5829、normal→drift 0；完整列数据仍为 F1 0.9823、drift 召回 0.800、normal→drift 11（**逐行一致，未改口径**）。
+- 缺 `status` 时：normal→drift 归零，但 `curtailment`/`underperform` 召回为 0（依赖状态码），F1 0.6133——属降级后的真实能力边界，**不做补偿性阈值**。
+- **可见降级**：`detect_wind` 返回的 DataFrame `attrs["degraded"]` 列缺失列名；`pipeline` 写入结果键 `degraded`
+  与 KPI `诊断降级字段`；CLI `analyze` 的 JSON 输出 `degraded`；看板 Tab1/Tab4 `st.warning`；HTML 简报顶部 `诊断降级` 提示块。
+- 隔离策略：IsolationForest 特征在缺 `rotor_rpm` 时只用 `[resid, ws, power, ws_resid]` 四个可用维度；有 `rotor_rpm` 时保持原特征顺序 `[resid, ws, power, rpm, ws_resid]`，行为不变。
+
 评分类指标见 `src/metrics.py::binary_metrics`、`multiclass_metrics`、`confusion`。
 
 ### 3.2 异常按月汇总（v0.1.17）

@@ -2,6 +2,24 @@
 
 本文件记录《新能源场站 SCADA 性能评估与异常诊断平台》的版本变更。
 
+## v0.1.27
+
+### 修复（缺可选诊断列静默过度诊断，本轮经用户授权；本次经授权改动了 `src/anomaly.py`）
+- **根因**：`anomaly._col` 缺列返回全 0 → `rotor_rpm` 缺失被当成「转速=0」，掩蔽式漂移与停机规则的转速分支
+  对「正常 + 风速≥切入 + 功率≈0」的近切入样本全量触发。实测 2000 h 子集缺 `rotor_rpm` 时 normal→drift 误报 **6→83**、
+  F1 0.9823→0.9714；缺 `status` 时把缺失当「状态正常」，F1 0.9823→0.6133。
+- **修法**：缺 `rotor_rpm` 时显式跳过「掩蔽式漂移」「ws_resid 一致性漂移」「停机转速分支」，保留功率残差类判据；
+  缺 `status` 时掩蔽式漂移（前提 `status==NORMAL` 不可验证）与状态码依赖判据跳过；IsolationForest 缺 rpm 时只用 4 个可用维度。
+  **有完整列时行为逐行不变**（F1 0.9823 / drift 召回 0.800 / normal→drift 11）。
+- **修后全年（缺 `rotor_rpm`）**：precision 1.000、F1 0.9714、drift 召回 0.5829、normal→drift 0、停机数不变。
+- **降级可见（不静默）**：`detect_wind` 结果 `attrs["degraded"]` 列缺失列名；`pipeline` 输出键 `degraded` 与 KPI `诊断降级字段`；
+  CLI `analyze` JSON 增 `degraded`；看板 Tab1/Tab4 `st.warning`；HTML 简报顶部 `诊断降级` 提示块（`ReportInputs.degraded`）。
+- 新增 `tests/test_missing_columns.py` 13 用例；**254 passed + 1 skipped**；`docs/FORMULAS.md` §3.4；README §9 已知局限重写。
+- 未改任何阈值/常数；完整列指标与损失不变。光伏缺 `dc_power_kw` / `module_temp` 的同类问题仍在，见 NEXT_PROMPT。
+
+### 指标（seed=42，未回归）
+- 风电 F1 0.9823 / 损失 505,553.0 kWh；光伏 F1 0.9630 / 损失 161,330.9 kWh。
+
 ## v0.1.26
 
 ### 修复（工程化门禁，三轮更新第 3 轮）
