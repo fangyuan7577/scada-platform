@@ -1,40 +1,38 @@
 # NEXT_PROMPT — 下一轮唯一目标
 
-> 复盘（v0.1.32 收尾）：第三轮三轮更新完成——v0.1.30 光伏缺 dc 时逆变器效率不再报 0.0、
-> v0.1.31 无 true_label 时评估指标不再显示 0.0、v0.1.32 长缺口不再线性插值伪造 + 未知损失不再当 0；
-> 309 passed + 1 skipped，本地 3 个提交（779c6a8 / 6f60edf / 34a969a），未 push。
-> 用户已授权缺陷类改动（core 文件 io_utils.py / loss_econ.py / anomaly.py / wind_model.py / pv_model.py 等可改，
+> 复盘（v0.1.35 收尾）：第四轮三轮更新完成——v0.1.33 PR 温度灵敏度不可得时不再返回全 0、
+> v0.1.34 风电缺 status 时稳健拟合功率曲线、v0.1.35 光伏缺 inverter_status 时损失基准 PR_design 不再把缺失当「全部正常」；
+> 338 passed + 1 skipped，本地 3 个提交（bd9198a / 43f7795 / dcc5d62），未 push。
+> 用户已授权缺陷类改动（core 文件 loss_econ.py / wind_model.py / pv_model.py / anomaly.py / io_utils.py 等可改，
 > 须在说明写「本次经授权改动了 `<文件>`」）；正常口径/阈值变更仍需另行取得授权。
-> 摩擦点：①探针先量化「修复前 vs 修复后」再写测试；②长缺口插值缺陷靠「人为把 10 h 设 NaN」才暴露，
-> 回归测试要保留这种构造；③`tests/test_missing_gap.py::test_wind_long_gap_f1_does_not_collapse` 断言 F1≈基线，不是硬编码 0.9732；
-> ④PowerShell 内联 Python 易解析坏，探针一律写成 `.py` 文件交给 `.venv` Python 执行。
+> 摩擦点：①探针先量化「修复前 vs 修复后」再写测试；②改缺失值语义要全链核对（attrs/结果字典/KPI/CLI/看板/报告）；
+> ③稳健拟合不能用默认索引假设（已测乱序/重复/非零索引起点）；④PowerShell 内联 Python 易解析坏，探针一律写成 `.py` 文件。
 
 ## 唯一主目标
-**修复 `pv_model.pr_temp_sensitivity` 在不可得时返回「全 0」的静默误导。**
-现状：`src/pv_model.py::pr_temp_sensitivity` 的 `empty = {"gamma_-0.003": 0.0, ..., "spread_pp": 0.0, "n_samples": 0}`，
-缺 `module_temp` / `poa`、空输入、全夜间或数据全 NaN 时都返回这个全 0 字典；看板 Tab3 遇到 `if sens:`（非空 dict 恒真）
-会把「PR 温度灵敏度 0.00 百分点 / 期望PR 0.0000」当正常结果展示，与「实测灵敏度确实为 0」无法区分。
+**CLI `analyze` / `report` 缺必需列时不得「成功退出并给出一套看似正常的假结果」。**
+现状：看板有 `ui_guard.check_analysis_inputs` 前置阻断（缺必需列 → 不分析），但 `src/cli.py::_read_input` 只做
+`IO.read_csv_robust → IO.clean_frame`，**不调用 `validate_schema`**。实测：200 h 风电 CSV 去掉 `power_kw` 列后
+`python -m src.cli analyze --kind wind --csv ...` 仍然 **exit 0**，输出 `{"f1":0.0,"precision":0.0,...,"eval_available":true,"loss_kwh":0.0,"degraded":["power_kw"]}`——
+用户看到的是「JSON 成功 + 全是 0」而不是「缺必需列，无法分析」；`report` 同理会生成一份空报告并 exit 0。
 
 ## 验收标准（可量化）
-1. 输入不可得（缺 `module_temp`/`poa`、空表、白天有效样本数 = 0）→ 返回**明确的不可得**：
-   `gamma_*` 与 `spread_pp` 为 `None`（不是 0.0）、`n_samples == 0`、`delta_pp_vs_base == {}`；并带 `available: False`（或等价字段）。
-2. 可用时（完整列全年合成数据，seed=42）：`gamma_-0.003=0.9027`、`gamma_-0.004=0.8899`、`gamma_-0.005=0.8772`、
-   `spread_pp=2.543`、`n_samples=3890`、单调性成立——与现在完全一致，`available: True`。
-3. 看板 Tab3：不可得时不显示 0.00 的 KPI（显示「不可得」或跳过该 KPI 并提示）；可用时显示数值不变。
-4. 新增 ≥5 测试（缺 module_temp、缺 poa、空表、全夜间、完整列回归）；`pytest -q` 全绿且 ≥314 passed；
-   `compileall`、`scripts/check_encoding.py` OK；风电/光伏检测指标与损失不变。
-5. 已有 `tests/test_pr_sensitivity.py::test_sensitivity_empty` 断言 `spread_pp == 0.0` → **按修复后的正确行为改为 None**，
-   在提交说明写清「行为变了什么、为什么」（不得为了变绿而放宽）。
+1. `analyze` / `report` 在 CSV 缺 `REQUIRED_COLS`（wind: timestamp/wind_speed/power_kw；pv: timestamp/poa/ac_power_kw）时
+   返回**非 0 退出码**（沿用 `main` 的失败约定：2），stdout 输出 `{"status":"error","error":...}` 且 error 文本含缺失列名；
+   **不**输出 f1/loss 之类的「结果 JSON」，不写出 summary/anomaly/html 报告文件。
+2. 正常 CSV 行为不变：`tests/test_cli.py` 现有用例全部通过；`analyze` 的 `records/f1/loss_kwh/degraded` 等字段不变。
+3. 复用现有 `io_utils.validate_schema`（不要另写一套必需列判断）；空 CSV / 只有表头 / 非 CSV 等既有错误路径不受影响。
+4. 新增 ≥5 测试（wind 缺必需列、pv 缺必需列、report 缺列不产文件、正常 CSV 回归、错误 JSON 字段/退出码）；
+   `pytest -q` 全绿且 ≥343 passed；`compileall`、`scripts/check_encoding.py` OK；风电/光伏指标与损失不变。
 
 ## 次目标（最多 2 个）
-- 次 1：`docs/FORMULAS.md §2.6` 补「不可得」口径（缺列/全夜间/空输入）。
-- 次 2：CHANGELOG / PROJECT_STATE / README / AGENTS 用例数同步；README §9 删掉「剩余的静默问题」里对应的一条。
+- 次 1：`README` §6.3 CLI 小节注明「缺必需列 → exit 2，错误 JSON」；`src/cli.py` 顶部 docstring 同步。
+- 次 2：CHANGELOG / PROJECT_STATE / README / AGENTS 用例数同步；`FORMULAS.md` 若涉及「数据接入口径」则补一行（非公式）。
 
 ## 已知风险
-- `pr_temp_sensitivity` 的返回值被 `pipeline` 放进 `res["pr_sensitivity"]`，看板用 `if sens:` 判断——empty dict 判断要调到 `available`/`n_samples`。
-- 底层 `empty` 字典的键（gamma_* / delta_pp_vs_base / spread_pp / n_samples）被测试和文档引用，改值类型为 None 要同步测试与文档。
-- 另一个已登记的候选（非本轮）：`wind_model.evaluate_wind` 缺 `status` 列时拟合功率曲线会把限电/欠性能/停机样本当正常运行样本
-  （R² 0.9694→0.9263，无降级提示）——留给后续轮次，不要在本轮顺手改。
+- `main()` 已用 `try/except` 把任何异常转成 `{"status":"error"}` + exit 2；在 `_read_input` 里 `raise ValueError(f"缺少必需列：{...}")`
+  即可复用，但 `cmd_*` 不要自行 swallow。
+- 不要放宽看板 `ui_guard` 的语义；不要把缺列当可降级的「可选列」（`power_kw`/`poa` 等是必需列）。
+- `tests/test_cli.py::test_analyze_missing_file_nonzero` 断言错误时 exit 2；新路径保持同一约定。
 
 ## 禁止事项（硬约束，不得删除）
 - 不修改 `pv-calc` / `wss-capopt` 等其他仓库；不整仓扫描无关目录；单文件 > 400 行先拆分或局部读。
