@@ -1,4 +1,4 @@
-FROM python:3.11-slim
+FROM python:3.12-slim
 
 LABEL maintainer="scada-platform"
 ENV PYTHONUNBUFFERED=1 \
@@ -17,8 +17,8 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY . .
 
-# 生成一份合成数据，便于容器内直接体验
-RUN python -m src.synth_data || true
+# 生成一份合成数据，便于容器内直接体验（失败让构建失败，不静默吞错）
+RUN python -m src.synth_data
 
 EXPOSE 8501
 

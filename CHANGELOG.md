@@ -2,6 +2,24 @@
 
 本文件记录《新能源场站 SCADA 性能评估与异常诊断平台》的版本变更。
 
+## v0.1.26
+
+### 修复（工程化门禁，三轮更新第 3 轮）
+- **Dockerfile 不再静默吞错**：`RUN python -m src.synth_data || true` → `RUN python -m src.synth_data`（生成失败即使构建失败）。
+- **镜像 Python 版本与依赖对齐**：`FROM python:3.11-slim` → `python:3.12-slim`——锁定的 numpy 2.5.5 / scipy 1.18.1 /
+  scikit-learn 1.10.0 声明 `Requires-Python >=3.12`，旧镜像在 `pip install` 阶段就会失败（真实工程缺陷）；
+  `scripts/setup.bat` 的版本门槛同步 3.11→3.12，两处一致。
+- **新增 GitHub Actions CI**（`.github/workflows/ci.yml`）：push main / PR 触发，Python 3.12 + 锁版本依赖，
+  依次 compileall → `scripts/check_encoding.py` → `pytest -q`，各步骤不吞失败（未替用户推送，远端实际状态待首次推送确认）。
+- **新增 `scripts/check_encoding.py`**：读取仓库文本，校验 UTF-8 且无 `\ufffd` / 私用区字符，失败退出码 1（纯标准库、ASCII 输出）。
+- 新增 `tests/test_engineering_gates.py` 13 用例：Dockerfile 无 `|| true`、镜像 Python 满足每一条锁版本包的
+  Requires-Python 下限、setup.bat 同口径、CI YAML 可解析/触发/步骤/不吞失败、编码脚本正反例。更新 `test_packaging.py` 版本断言。
+- **总数 241 passed + 1 skipped**；README 新增 §10.2 CI 小节、Docker 小节同步；`docs/FORMULAS.md` 无需改动（未改公式/常数）。
+- 说明：本机无 Docker、未 push，`docker build` 与远端 CI 未实际执行，仅静态/子进程校验通过。
+
+### 指标（seed=42，未回归）
+- 风电 F1 0.9823 / 损失 505,553.0 kWh；光伏 F1 0.9630 / 损失 161,330.9 kWh。
+
 ## v0.1.25
 
 ### 修复（文档与口径一致性，三轮更新第 2 轮）

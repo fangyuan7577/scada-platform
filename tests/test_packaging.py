@@ -18,7 +18,7 @@ def _read(name: str) -> str:
 
 def test_dockerfile_exists_and_instructions():
     df = _read("Dockerfile")
-    assert re.search(r"^FROM\s+python:3\.11-slim", df, re.M)
+    assert re.search(r"^FROM\s+python:3\.12-slim", df, re.M)
     assert "COPY requirements.txt" in df
     assert re.search(r"^RUN\s+pip install", df, re.M)
     assert re.search(r"^EXPOSE\s+8501", df, re.M)
@@ -52,9 +52,10 @@ def test_scripts_exist_and_nonempty():
 
 def test_setup_bat_has_python_version_check():
     text = _read("scripts/setup.bat")
-    # 应包含 python 版本相关检查或提示
+    # 应包含 Python 版本相关检查或提示；锁定的 numpy/scipy/sklearn 要求 >=3.12
     assert "python" in text.lower()
-    assert ("3.11" in text) or ("venv" in text.lower())
+    assert "3.12" in text
+    assert "3.11" not in text
 
 
 def test_entry_app_exists():

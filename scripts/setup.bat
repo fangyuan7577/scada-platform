@@ -3,10 +3,10 @@ REM Create project-local .venv and install dependencies (no global pollution).
 setlocal
 set "HERE=%~dp0.."
 pushd "%HERE%"
-REM Check Python major.minor >= 3.11
-python -c "import sys; sys.exit(0 if sys.version_info[:2]>=(3,11) else 1)" 2>nul
+REM Check Python major.minor >= 3.12 (locked numpy/scipy/scikit-learn require >=3.12)
+python -c "import sys; sys.exit(0 if sys.version_info[:2]>=(3,12) else 1)" 2>nul
 if errorlevel 1 (
-  echo [error] Python 3.11+ required. Current python is too old or missing.
+  echo [error] Python 3.12+ required. Current python is too old or missing.
   popd
   exit /b 1
 )
@@ -24,6 +24,6 @@ echo Done. Start dashboard:  scripts\run_app.bat
 popd
 exit /b 0
 :err
-echo [error] Install failed. Check network or Python version (need 3.11+).
+echo [error] Install failed. Check network or Python version (need 3.12+).
 popd
 exit /b 1

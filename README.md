@@ -72,7 +72,7 @@ scada-platform/
 │   ├── loss_econ.py     # 损失电量与金额
 │   ├── report.py        # CSV/HTML 报告导出
 │   └── pipeline.py      # 端到端编排
-├── tests/               # pytest（当前 228 passed + 1 skipped，见第 6.2 节命令）
+├── tests/               # pytest（当前 241 passed + 1 skipped，见第 6.2 节命令）
 ├── data/                # 生成的 CSV
 ├── reports/             # 导出的报告（运行时生成）
 └── docs/FORMULAS.md     # 公式与源码/测试对照
@@ -235,7 +235,7 @@ scripts\run_app.bat
 |---|---|
 | `python -m src.synth_data` | 生成 `data/sample_wind.csv`、`data/sample_pv.csv` |
 | `streamlit run app.py` | 五页签看板（数据概览 / 评估 / 异常 / 损失 / 报告；含月度损失报表下载） |
-| `pytest -q` | 228 passed + 1 skipped（skip=本机无 docker 的实际构建） |
+| `pytest -q` | 241 passed + 1 skipped（skip=本机无 docker 的实际构建） |
 | `src.pipeline.run_wind_pipeline` / `run_pv_pipeline` | 返回统一字典，含 `monthly_report` 与光伏 `low_pr_diag` |
 | `src.report.export_all` | 导出汇总 CSV / 异常清单 CSV / 月度损失 / 低 PR / HTML 简报 |
 | `src.report.export_quality` | 导出数据质量报告 CSV |
@@ -249,8 +249,21 @@ docker run -p 8501:8501 scada-platform
 # 浏览器打开 http://localhost:8501
 ```
 
-> 镜像基于 `python:3.11-slim`，内置生成一份合成数据；`.dockerignore` 已排除 `.venv/`、`__pycache__/`、`reports/`。
-> 无 Docker 时可用 `scripts/setup.bat` + `scripts/run_app.bat`（Windows 本地）。
+> 镜像基于 `python:3.12-slim`（锁定的 numpy 2.5.5 / scipy 1.18.1 / scikit-learn 1.10.0 要求 **Python ≥3.12**），
+> 内置生成一份合成数据；该 `RUN python -m src.synth_data` 步骤**失败即构建失败**（不再 `|| true` 静默吞错）。
+> `.dockerignore` 已排除 `.venv/`、`__pycache__/`、`reports/`。无 Docker 时可用 `scripts/setup.bat` + `scripts/run_app.bat`（Windows 本地）。
+
+## 10.2 持续集成（GitHub Actions）
+
+`.github/workflows/ci.yml` 在 push 到 `main` 与每个 pull request 上运行 `test` job：
+
+1. `actions/setup-python@v5`（Python **3.12**，与 Dockerfile / setup.bat 一致）+ `pip install -r requirements.txt`；
+2. `python -m compileall -q src app.py`；
+3. `python scripts/check_encoding.py`（全仓文本 UTF-8、无 `\ufffd` / 私用区字符）；
+4. `python -m pytest -q`。
+
+> 只做本地静态与子进程校验（`tests/test_engineering_gates.py`），**不代表远端已跑过**；真实运行状态请在 GitHub Actions 页面查看。
+> 首次推送后可在 README 补充 CI 状态徽章。
 
 ## 11. 许可
 
