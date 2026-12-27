@@ -44,6 +44,8 @@ class QualitySummary:
     status_counts: dict = field(default_factory=dict)
     n_duplicates: int = 0
     n_out_of_range: int = 0
+    n_invalid_time: int = 0
+    n_invalid_numeric: int = 0
 
     def as_dict(self) -> dict:
         return {
@@ -52,6 +54,8 @@ class QualitySummary:
             "结束时间": self.time_end,
             "重复行": self.n_duplicates,
             "越限置NaN数": self.n_out_of_range,
+            "时间无效行": self.n_invalid_time,
+            "数值无效置NaN数": self.n_invalid_numeric,
             "缺失率": {k: round(v, 4) for k, v in self.missing_rate.items()},
             "状态计数": self.status_counts,
         }
@@ -59,8 +63,17 @@ class QualitySummary:
 
 def _coerce_time(df: pd.DataFrame, time_col: str = "timestamp") -> pd.DataFrame:
     df = df.copy()
-    df[time_col] = pd.to_datetime(df[time_col], errors="coerce")
+    # 混合格式（如 '2023-01-01 00:00' 与 '2023/01/01 01:00'）逐一解析，避免整列变 NaT
+    df[time_col] = pd.to_datetime(df[time_col], errors="coerce", format="mixed")
     return df
+
+
+# 需要数值化的测量列（字符串数字 / 非法文本混入时统一转换，非法值置 NaN 并计数）
+NUMERIC_COLS = (
+    "wind_speed", "power_kw", "pitch_deg", "rotor_rpm", "ambient_temp",
+    "ghi", "poa", "module_temp", "dc_power_kw", "ac_power_kw",
+    "status", "inverter_status",
+)
 
 
 # 各场站类型的必需 / 可选列
@@ -119,37 +132,42 @@ def apply_column_aliases(df: pd.DataFrame) -> pd.DataFrame:
     return out.rename(columns=rename) if rename else out
 
 
+def _sniff_sep(text: str) -> str:
+    """在文首 4096 字符内按出现次数挑分隔符（逗号 / 分号 / 制表符）。"""
+    counts = {s: text[:4096].count(s) for s in (",", ";", "\t")}
+    best = max(counts.values())
+    return max(counts, key=counts.get) if best > 0 else ","
+
+
+def _read_csv_text(text: str, **kwargs) -> pd.DataFrame:
+    """文本统一入口：按嗅探出的分隔符交给 pandas 解析。"""
+    if "sep" not in kwargs and "delimiter" not in kwargs:
+        kwargs["sep"] = _sniff_sep(text)
+    return pd.read_csv(io.StringIO(text), **kwargs)
+
+
 def read_csv_robust(source, **kwargs) -> pd.DataFrame:
     """健壮读取 CSV：自动处理编码、分隔符与列名噪声。
 
     真实场景常见脏数据：Excel 导出的 UTF-8 BOM、GBK 编码、分号/制表符分隔、
     列名带首尾空格。本函数统一兜底，读取后列名已规范化。
     `source` 可以是文件路径、字节串或类文件对象。
+
+    注：文件路径也先读字节再解码并嗅探分隔符，与 bytes / 文件对象口径一致
+    （此前路径分支直接 `pd.read_csv`，分号分隔的导出文件会被读成单列）。
     """
     if isinstance(source, (bytes, bytearray)):
-        text = _decode_bytes(bytes(source))
-        # 自动嗅探分隔符：逗号优先，其次分号、制表符
-        sep = ","
-        head = text[:4096]
-        counts = {s: head.count(s) for s in (",", ";", "\t")}
-        sep = max(counts, key=counts.get) if max(counts.values()) > 0 else ","
-        df = pd.read_csv(io.StringIO(text), sep=sep, **kwargs)
+        df = _read_csv_text(_decode_bytes(bytes(source)), **kwargs)
     elif hasattr(source, "read"):
         raw = source.read()
-        if isinstance(raw, bytes):
-            text = _decode_bytes(raw)
-            head = text[:4096]
-            counts = {s: head.count(s) for s in (",", ";", "\t")}
-            sep = max(counts, key=counts.get) if max(counts.values()) > 0 else ","
-            df = pd.read_csv(io.StringIO(text), sep=sep, **kwargs)
+        if isinstance(raw, (bytes, bytearray)):
+            df = _read_csv_text(_decode_bytes(bytes(raw)), **kwargs)
         else:
-            df = pd.read_csv(io.StringIO(raw), **kwargs)
+            df = _read_csv_text(str(raw), **kwargs)
     else:
-        # 文件路径：先按 UTF-8，失败再回退 GBK
-        try:
-            df = pd.read_csv(source, encoding="utf-8-sig", **kwargs)
-        except UnicodeDecodeError:
-            df = pd.read_csv(source, encoding="gbk", **kwargs)
+        # 文件路径：先读字节，统一走编码兜底 + 分隔符嗅探
+        with open(source, "rb") as fh:
+            df = _read_csv_text(_decode_bytes(fh.read()), **kwargs)
     return apply_column_aliases(normalize_columns(df))
 
 
@@ -169,7 +187,21 @@ def clean_frame(df: pd.DataFrame,
         raise ValueError(f"缺少时间列 `{time_col}`，无法清洗")
 
     out = _coerce_time(df, time_col)
+    n_raw = len(out)
     out = out.dropna(subset=[time_col]).sort_values(time_col)
+    summary.n_invalid_time = n_raw - len(out)
+
+    # 数值列统一转数值：字符串数字可比较；无法解析的脏值置 NaN 并计数（不再抛 TypeError）
+    n_bad_num = 0
+    for col in NUMERIC_COLS:
+        if col not in out.columns:
+            continue
+        raw = out[col]
+        if pd.api.types.is_numeric_dtype(raw):
+            continue
+        num = pd.to_numeric(raw, errors="coerce")
+        n_bad_num += int((raw.notna() & num.isna()).sum())
+        out[col] = num
 
     if drop_dup:
         before = len(out)
@@ -180,10 +212,12 @@ def clean_frame(df: pd.DataFrame,
         n_oob = 0
         for col, (lo, hi) in bounds.items():
             if col in out.columns:
-                bad = (out[col] < lo) | (out[col] > hi)
+                vals = pd.to_numeric(out[col], errors="coerce")
+                bad = (vals < lo) | (vals > hi)
                 n_oob += int(bad.sum())
                 out.loc[bad, col] = np.nan
         summary.n_out_of_range = n_oob
+    summary.n_invalid_numeric = n_bad_num
 
     out = out.reset_index(drop=True)
 

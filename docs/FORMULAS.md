@@ -318,13 +318,34 @@ C_i = L_i · price                             （元）
 
 ## 6. 数据接入（非公式，口径说明）
 
-原文件：`src/io_utils.py::read_csv_robust` / `apply_column_aliases` / 测试：`tests/test_wind.py::test_read_csv_robust_*`
+原文件：`src/io_utils.py::read_csv_robust` / `apply_column_aliases` / `clean_frame` / 测试：`tests/test_wind.py::test_read_csv_robust_*`、`tests/test_clean_robustness.py`
 - 编码兜底顺序：`utf-8-sig` → `gbk` → `gb18030` → `utf-8(ignore)`（保证可读）。
 - 分隔符嗅探：在文首 4096 字符内统计 `,` `;` `\t`，取出现最多者；全为 0 时用 `,`。
+  **文件路径、bytes、类文件对象三条入口统一走「先读字节 → 解码 → 嗅探分隔符」**（v0.1.24 修复：
+  此前路径分支直接 `pd.read_csv`，分号/制表符分隔的导出文件会被读成单列）。
 - 列名规范化：去 BOM（`\ufeff`）与首尾空白。
 - 中文表头映射：`COLUMN_ALIASES`（时间/时刻/风速/功率/辐照/组件温度/逆变器状态…）→ 标准英文列；
   **仅当目标英文列不存在时才映射**，避免覆盖同名列。
 - 保守原则：本层只做「读得进、列名对齐」，不做单位换算与时区归一（见 README 已知局限）。
+
+### 6.1 清洗计数口径（v0.1.24）
+
+`io_utils.clean_frame` 返回 `(清洗后 DataFrame, QualitySummary)`，摘要显式计数、不静默丢行：
+
+| 计数字段 | 含义 | 口径 |
+|---|---|---|
+| `n_records` | 记录数 | 清洗后保留行数 |
+| `n_invalid_time` | 时间无效行 | 原始行数 − 时间可解析行数（`NaT` 被剔除） |
+| `n_duplicates` | 重复行 | 时间可解析行中按 `[timestamp, turbine_id/plant_id]` 去重删掉的行数 |
+| `n_invalid_numeric` | 数值无效置NaN数 | **时间有效行**里测量列非数值文本转 `NaN` 的单元格数 |
+| `n_out_of_range` | 越限置NaN数 | 数值列超出物理边界后置 `NaN` 的单元格数 |
+
+- 时间解析用 `pd.to_datetime(..., errors="coerce", format="mixed")`：同列混用 `-` / `/` 格式也能逐条解析；
+  无法解析的为 `NaT`，按其原始行计 `n_invalid_time` 后剔除。
+- 数值列（`NUMERIC_COLS`：风速/功率/桨距角/转速/环境温度/GHI/POA/组件温度/直流/交流/状态码）统一 `pd.to_numeric(errors="coerce")`：
+  `"8.5"` 这类字符串数字正常转 float；`"bad"` / `"--"` 等置 `NaN` 并计入 `n_invalid_numeric`，**不得静默当 0**。
+- 缺失率 = 清洗后（时间有效、去重、越限置 NaN 后）每列 `NaN` 占比，分母是保留下来的有效行数。
+- `QualitySummary.as_dict()` 与 `report.quality_csv_frame()` 均新增「时间无效行」「数值无效置NaN数」两行（旧键不变）。
 
 ---
 

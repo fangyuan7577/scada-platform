@@ -33,6 +33,8 @@ def quality_csv_frame(quality) -> pd.DataFrame:
         {"指标": "结束时间", "值": d.get("结束时间")},
         {"指标": "重复行", "值": d.get("重复行")},
         {"指标": "越限置NaN数", "值": d.get("越限置NaN数")},
+        {"指标": "时间无效行", "值": d.get("时间无效行")},
+        {"指标": "数值无效置NaN数", "值": d.get("数值无效置NaN数")},
     ]
     miss = d.get("缺失率") or {}
     for k, v in miss.items():

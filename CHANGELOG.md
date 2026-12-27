@@ -2,6 +2,23 @@
 
 本文件记录《新能源场站 SCADA 性能评估与异常诊断平台》的版本变更。
 
+## v0.1.24
+
+### 修复（数据清洗鲁棒性，三轮更新第 1 轮）
+- **脏数值不再崩溃**：`io_utils.clean_frame` 对测量列统一 `pd.to_numeric(errors="coerce")`；
+  此前字符串数字/非法文本（`"bad"`、`"--"`）在越限比较时抛 `TypeError: Invalid comparison between dtype=str and float`。
+  非法值置 `NaN` 并计入新字段 `QualitySummary.n_invalid_numeric`，不静默当 0。
+- **无效时间行显式计数**：新增 `QualitySummary.n_invalid_time`，时间无效被剔除的行数可见（此前静默丢行）。
+  时间解析改为 `format="mixed"`，同列混用 `-` / `/` 格式也能逐条解析。
+- **文件路径读取补齐分隔符嗅探**：`read_csv_robust(path)` 此前直接 `pd.read_csv`，分号/制表符分隔文件被读成单列；
+  现三条入口（路径/bytes/文件对象）统一「读字节 → 解码 → 嗅探分隔符」。
+- 质量摘要 `as_dict()` 与 `report.quality_csv_frame()` 新增「时间无效行」「数值无效置NaN数」两行（旧键不变）。
+- 新增 `tests/test_clean_robustness.py` 11 用例，**219 passed + 1 skipped**；`docs/FORMULAS.md` §6 / §6.1。
+- 未触碰核心诊断/评估口径文件，检测指标与损失不变。
+
+### 指标（seed=42，未回归）
+- 风电 F1 0.982 / 损失 505,553.0 kWh；光伏 F1 0.963 / 损失 161,330.9 kWh。
+
 ## v0.1.23
 
 ### 新增（光伏 PR 温度系数灵敏度）
