@@ -76,7 +76,11 @@ def monthly_pr(df: pd.DataFrame, poa_col: str = "poa", ac_col: str = "ac_power_k
 
 def evaluate_pv(df: pd.DataFrame, poa_col: str = "poa", ac_col: str = "ac_power_kw",
                 dc_col: str = "dc_power_kw") -> dict:
-    """完整光伏评估。"""
+    """完整光伏评估。
+
+    缺可选列 `dc_power_kw` 时逆变器效率不可得：`summary["逆变器效率均值"] = None`（不是 0.0，
+    0.0 会被误读为「效率为 0%」），并在返回字典 `degraded` 中标记 `dc_power_kw`（v0.1.30）。
+    """
     if df is None or len(df) == 0:
         return {"daily_pr": pd.DataFrame(), "monthly_pr": pd.DataFrame(),
                 "pr_series": np.array([]), "summary": {}}
@@ -93,11 +97,17 @@ def evaluate_pv(df: pd.DataFrame, poa_col: str = "poa", ac_col: str = "ac_power_
     pr_valid = work["pr"][work["ref_kwh"] > 1e-9].dropna()
     daytime = work[work["ref_kwh"] > 1e-9]
 
-    # 逆变器效率：仅统计白天且有效值，避免全 NaN 或空集导致 nan
-    if "inv_eff" in daytime.columns and daytime["inv_eff"].notna().any():
+    # 逆变器效率：仅统计白天有效值。
+    # - dc 列存在但夜间无有效值：沿用 0.0（回归测试锁定，见 test_pv.py）；
+    # - dc 列缺失：不可得 → None（不能和「效率 0%」混为一谈）。
+    has_dc = dc_col in df.columns
+    if has_dc and "inv_eff" in daytime.columns and daytime["inv_eff"].notna().any():
         inv_eff_mean = round(float(daytime["inv_eff"].mean()), 4)
-    else:
+    elif has_dc:
         inv_eff_mean = 0.0
+    else:
+        inv_eff_mean = None
+    degraded = [] if has_dc else [dc_col]
 
     summary = {
         "系统PR": round(float(day["ac_kwh"].sum() / day["ref_kwh"].sum()), 4) if day["ref_kwh"].sum() > 0 else 0.0,
@@ -115,6 +125,7 @@ def evaluate_pv(df: pd.DataFrame, poa_col: str = "poa", ac_col: str = "ac_power_
         "pr_series": pr_valid.to_numpy(),
         "summary": summary,
         "work": work,
+        "degraded": degraded,
     }
 
 

@@ -158,7 +158,7 @@ def tab_pv(row: dict):
     ev = row["eval"]
     s = ev["summary"]
     kpi_row([("系统 PR", s.get("系统PR")), ("PR 中位数", s.get("PR中位数")),
-             ("逆变器效率", s.get("逆变器效率均值")),
+             ("逆变器效率", s.get("逆变器效率均值") if s.get("逆变器效率均值") is not None else "不可得（缺 dc_power_kw）"),
              ("总发电量 (MWh)", round(s.get("总发电量_kWh", 0) / 1000, 1))])
     # 温度系数灵敏度（±0.001 /℃ 三档对期望 PR 的影响）
     sens = row.get("pr_sensitivity") or {}

@@ -21,8 +21,12 @@ def _assemble(kind: str, det, quality, ev, metrics, loss_df,
     """汇总各模块结果为统一字典（风电/光伏共用）。"""
     loss_sum = LE.loss_summary(loss_df, cat)
     kpis = dict(ev["summary"])
-    # 缺失可选诊断列时，anomaly 会在 attrs["degraded"] 记下被跳过的判据依赖列（不静默）
+    # 缺失可选诊断列时，anomaly 会在 attrs["degraded"] 记下被跳过的判据依赖列（不静默）；
+    # 评估层（如 pv_model.evaluate_pv 缺 dc_power_kw）也会带 degraded，一并汇总去重。
     degraded = list(det.attrs.get("degraded", []))
+    for col in ev.get("degraded", []) or []:
+        if col not in degraded:
+            degraded.append(col)
     kpis.update({
         "记录数": len(det),
         "异常记录数": int((det["pred_label"] != "normal").sum()),

@@ -131,12 +131,19 @@ PR_i = E_ac,i / E_ref,i                  （E_ref,i>0，否则 NaN）
 ```
 假设：PR_ref=1，直接反映系统综合效率（含温度、逆变器、线损、污损等）。
 
-### 2.3 逆变器效率
-原文件：`src/pv_model.py::inverter_efficiency` / 测试：`tests/test_pv.py::test_inverter_efficiency`
+### 2.3 逆变器效率（缺列口径 v0.1.30）
+原文件：`src/pv_model.py::inverter_efficiency` / `evaluate_pv` / 测试：`tests/test_pv.py::test_inverter_efficiency`、`tests/test_pv_degraded_efficiency.py`
 
 ```
 η_inv = AC / DC     （DC>0，否则 NaN）
 ```
+
+- `evaluate_pv.summary["逆变器效率均值"]` = 白天（ref_kwh>0）有效 η_inv 的均值（4 位小数）；完整列全年合成数据 = 0.9168。
+- **缺 `dc_power_kw` 列**：DC 不可得 → 逆变器效率不可得 → 返回 `None`，**不是 0.0**（0.0 会被误读为「效率 0%」）；
+  返回字典 `degraded = ["dc_power_kw"]`。看板 KPI 对 None 显示「不可得（缺 dc_power_kw）」。
+- **列存在但全夜间无有效值 / 全 NaN**：沿用 0.0（既有回归测试锁定，不误报为缺列）；`degraded` 为空。
+- `pipeline` 把 `evaluate_pv["degraded"]` 并入结果键 `degraded` 与 KPI `诊断降级字段`（与 anomaly 的 attrs 标记去重合并）。
+- 仅改「不可得时的返回值与可见性」，正常路径的 η_inv 计算与阈值不变。
 
 ### 2.4 组件温度修正（合成模型）
 原文件：`src/synth_data.py::generate_pv_dataframe`

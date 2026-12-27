@@ -2,6 +2,21 @@
 
 本文件记录《新能源场站 SCADA 性能评估与异常诊断平台》的版本变更。
 
+## v0.1.30
+
+### 修复（光伏缺 dc_power_kw 时逆变器效率静默报 0.0；本次经授权改动了 `src/pv_model.py`）
+- **缺陷**：`pv_model.evaluate_pv` 在缺 `dc_power_kw`（`inv_eff` 列不存在/全 NaN）时 `summary["逆变器效率均值"] = 0.0`，
+  看板 KPI 显示「逆变器效率 0.0」，看起来像效率 0%，实为不可得。完整列实测 0.9168。
+- **修法**：缺 `dc_power_kw` 列 → `逆变器效率均值 = None`，返回字典 `degraded = ["dc_power_kw"]`；
+  「列存在但全夜间无有效值 / 全 NaN」仍为 0.0（既有回归测试锁定），不误报为缺列。
+  看板光伏 KPI 对 None 显示「不可得（缺 dc_power_kw）」；pipeline 把 `evaluate_pv["degraded"]` 并入 `degraded` 与 KPI `诊断降级字段`（去重）。
+- **边界**：`low_pr_diagnosis` 缺 dc 时 `inv_eff_median` 为 None、cause 与完整列一致（14 天）——已用测试锁定。
+- 新增 `tests/test_pv_degraded_efficiency.py` 8 用例；**286 passed + 1 skipped**；FORMULAS §2.3 补缺列口径。
+- 正常路径逆变器效率计算、PR/损失与全部阈值不变；风电 F1 0.9823 / 光伏 F1 0.9630。
+
+### 指标（seed=42，未回归）
+- 风电 F1 0.9823 / 损失 505,553.0 kWh；光伏 F1 0.9630 / 损失 161,330.9 kWh。
+
 ## v0.1.29
 
 ### 修复（容量因子差距在非全年数据上小时数口径错误，本次经授权改动了 `src/wind_model.py`）
