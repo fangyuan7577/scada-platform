@@ -1,33 +1,40 @@
 # NEXT_PROMPT — 下一轮唯一目标
 
-> 复盘（v0.1.29 收尾）：第二轮三轮更新完成——v0.1.27 风电缺 rotor_rpm/status 静默过度诊断、
-> v0.1.28 光伏缺 dc_power_kw/module_temp 静默误报、v0.1.29 capacity_factor_gap 小时数口径；
-> 278 passed + 1 skipped，本地 3 个 commit（bf966fe / 5983598 / 96e6908），未 push。
-> 用户已授权修复缺陷类改动（core 文件 anomaly.py / wind_model.py / pv_model.py 等可改，须在说明写「本次经授权改动了 `<文件>`」）。
-> 摩擦点：①缺列修复要同时核对「有完整列时逐行不变」与「缺列指标不退化为更差」，只断言后者会漏回归；
-> ②补测试前先跑探针量化改前/改后（正常→误报数、F1、召回），断言按修复后的正确行为写；
-> ③PowerShell 内联 Python 含引号/反斜杠易被解析坏，探针一律先写成 `.py` 文件用 `.venv` Python 执行。
+> 复盘（v0.1.32 收尾）：第三轮三轮更新完成——v0.1.30 光伏缺 dc 时逆变器效率不再报 0.0、
+> v0.1.31 无 true_label 时评估指标不再显示 0.0、v0.1.32 长缺口不再线性插值伪造 + 未知损失不再当 0；
+> 309 passed + 1 skipped，本地 3 个提交（779c6a8 / 6f60edf / 34a969a），未 push。
+> 用户已授权缺陷类改动（core 文件 io_utils.py / loss_econ.py / anomaly.py / wind_model.py / pv_model.py 等可改，
+> 须在说明写「本次经授权改动了 `<文件>`」）；正常口径/阈值变更仍需另行取得授权。
+> 摩擦点：①探针先量化「修复前 vs 修复后」再写测试；②长缺口插值缺陷靠「人为把 10 h 设 NaN」才暴露，
+> 回归测试要保留这种构造；③`tests/test_missing_gap.py::test_wind_long_gap_f1_does_not_collapse` 断言 F1≈基线，不是硬编码 0.9732；
+> ④PowerShell 内联 Python 易解析坏，探针一律写成 `.py` 文件交给 `.venv` Python 执行。
 
 ## 唯一主目标
-**修复光伏 `pv_model.evaluate_pv` 在缺 `dc_power_kw` 时把「逆变器效率均值」报成 0.0（看起来像效率 0%，实为不可得）的静默误导**
-现状：`src/pv_model.py::evaluate_pv` 里 `inv_eff` 列不存在/全 NaN 时 `inv_eff_mean = 0.0`；
-实测完整列 0.9168 → 缺 `dc_power_kw` 时变成 0.0，看板 KPI 直接显示「逆变器效率 0.0」。全天夜间数据也要保持原「非 NaN」的回归测试。
+**修复 `pv_model.pr_temp_sensitivity` 在不可得时返回「全 0」的静默误导。**
+现状：`src/pv_model.py::pr_temp_sensitivity` 的 `empty = {"gamma_-0.003": 0.0, ..., "spread_pp": 0.0, "n_samples": 0}`，
+缺 `module_temp` / `poa`、空输入、全夜间或数据全 NaN 时都返回这个全 0 字典；看板 Tab3 遇到 `if sens:`（非空 dict 恒真）
+会把「PR 温度灵敏度 0.00 百分点 / 期望PR 0.0000」当正常结果展示，与「实测灵敏度确实为 0」无法区分。
 
 ## 验收标准（可量化）
-1. 缺 `dc_power_kw`（或 `inv_eff` 不可得）时，`summary["逆变器效率均值"]` 返回 `None`（不是 0.0），
-   且 `evaluate_pv` 结果的 `degraded`/说明字段中可见 `dc_power_kw`；完整列时仍为 0.9168。
-2. 全天夜间（有 dc 列但全 0）现有测试 `test_evaluate_pv_all_night_no_nan_inv_eff`（期望 0.0）不得破坏——
-   区分「列缺失」与「列存在但夜间无有效值」两种情况。
-3. `low_pr_diagnosis` 缺 dc 时 `inv_eff_median` 已为 None、cause 不变（14 天不变），补测试锁定。
-4. 新增 ≥4 测试；`pytest -q` 全绿且 ≥282 passed；`compileall`、`scripts/check_encoding.py` OK；风电与光伏 F1/损失不回归。
-
-## 已知风险
-- `evaluate_pv` 返回的 summary 键被 ui_tabs/report 读取（`s.get("逆变器效率均值")`），None 渲染成 "None" 可接受但要核对看板不崩。
-- 只改「不可得时的返回值与可见性」，不要改正常路径的逆变器效率计算与任何阈值。
+1. 输入不可得（缺 `module_temp`/`poa`、空表、白天有效样本数 = 0）→ 返回**明确的不可得**：
+   `gamma_*` 与 `spread_pp` 为 `None`（不是 0.0）、`n_samples == 0`、`delta_pp_vs_base == {}`；并带 `available: False`（或等价字段）。
+2. 可用时（完整列全年合成数据，seed=42）：`gamma_-0.003=0.9027`、`gamma_-0.004=0.8899`、`gamma_-0.005=0.8772`、
+   `spread_pp=2.543`、`n_samples=3890`、单调性成立——与现在完全一致，`available: True`。
+3. 看板 Tab3：不可得时不显示 0.00 的 KPI（显示「不可得」或跳过该 KPI 并提示）；可用时显示数值不变。
+4. 新增 ≥5 测试（缺 module_temp、缺 poa、空表、全夜间、完整列回归）；`pytest -q` 全绿且 ≥314 passed；
+   `compileall`、`scripts/check_encoding.py` OK；风电/光伏检测指标与损失不变。
+5. 已有 `tests/test_pr_sensitivity.py::test_sensitivity_empty` 断言 `spread_pp == 0.0` → **按修复后的正确行为改为 None**，
+   在提交说明写清「行为变了什么、为什么」（不得为了变绿而放宽）。
 
 ## 次目标（最多 2 个）
-- 次 1：`docs/FORMULAS.md` §2.3 逆变器效率补「缺 dc 时不可得」口径说明。
-- 次 2：CHANGELOG / PROJECT_STATE / README / AGENTS 用例数同步；README §9 已知局限更新该项。
+- 次 1：`docs/FORMULAS.md §2.6` 补「不可得」口径（缺列/全夜间/空输入）。
+- 次 2：CHANGELOG / PROJECT_STATE / README / AGENTS 用例数同步；README §9 删掉「剩余的静默问题」里对应的一条。
+
+## 已知风险
+- `pr_temp_sensitivity` 的返回值被 `pipeline` 放进 `res["pr_sensitivity"]`，看板用 `if sens:` 判断——empty dict 判断要调到 `available`/`n_samples`。
+- 底层 `empty` 字典的键（gamma_* / delta_pp_vs_base / spread_pp / n_samples）被测试和文档引用，改值类型为 None 要同步测试与文档。
+- 另一个已登记的候选（非本轮）：`wind_model.evaluate_wind` 缺 `status` 列时拟合功率曲线会把限电/欠性能/停机样本当正常运行样本
+  （R² 0.9694→0.9263，无降级提示）——留给后续轮次，不要在本轮顺手改。
 
 ## 禁止事项（硬约束，不得删除）
 - 不修改 `pv-calc` / `wss-capopt` 等其他仓库；不整仓扫描无关目录；单文件 > 400 行先拆分或局部读。
@@ -39,4 +46,4 @@
 - 不引入 torch / tensorflow / xgboost 等重依赖。
 - `.bat` 一律纯 ASCII；改 Markdown 标题后读回确认换行；`PROJECT_STATE.md` 的 5.x 标题每轮末脚本重排。
 - 不再为提升光伏 drift 召回放宽阈值（已近物理上限 0.503）。
-- **核心诊断/评估口径文件（`anomaly.py`、`wind_model.py`、`loss_econ.py`、`pv_model.py`、`metrics.py`、`config.py`、`validate_pv.py`）改动仅限用户已授权的缺陷修复；正常口径/阈值变更仍需另行取得授权。**
+- **核心诊断/评估口径文件改动仅限用户已授权的缺陷修复；正常口径/阈值变更仍需另行取得授权。**
