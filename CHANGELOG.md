@@ -2,6 +2,24 @@
 
 本文件记录《新能源场站 SCADA 性能评估与异常诊断平台》的版本变更。
 
+## v0.1.28
+
+### 修复（光伏缺可选诊断列静默误报，本轮经用户授权；本次经授权改动了 `src/anomaly.py`）
+- **缺陷（全年 seed=42 实测）**：缺 `dc_power_kw` 时 `dc` 被当 0 → `dc_yield=0` → 温度归一化产额判据对正常白天样本全量误报
+  （normal→drift **3312**、P 0.2703 / F1 0.4193）；缺 `module_temp` 时退回未温度归一化产额（normal→drift **120**、F1 0.9194）。
+- **修法**：缺 `dc_power_kw` 时温度归一化产额漂移判据与逆变器效率判据显式跳过，欠性能基准改用正常白天 PR 中位；
+  缺 `module_temp` 时产额判据不可得 → 只保留 GHI 超晴空判据（不拿未归一化产额凑）；缺 `inverter_status` 时状态码判据跳过
+  （不再把缺失当「状态正常」）；缺 `ghi` 时 GHI 判据跳过（原有）。IsolationForest 仅用可用维度；
+  降级模式（缺 dc 或 module_temp）未知异常兜底阈值 0.85→0.95，消除 15 条正常高辐照样本被误判为欠性能。
+- **修后（缺 dc_power_kw）**：normal 误报 **0**、P **1.000**、F1 **0.9429**、drift 召回 0.1086（仅剩 GHI 判据 19 条全为真漂移）、underperform 召回 1.0；
+  **缺 module_temp**：normal 误报 **0**、F1 **0.9536**；缺 `inverter_status`：限电/降容召回 0、F1 0.5199（真实能力边界）。
+- **完整列行为不变**：P 0.9967 / F1 0.9630 / drift 召回 0.480 / normal→drift 0；`attrs["degraded"]` 为空。
+- 新增 `tests/test_missing_columns_pv.py` 14 用例；**268 passed + 1 skipped**；`docs/FORMULAS.md` §3.5；README §9 同步。
+- 未改异常判定阈值（config 常数不变），仅改缺列时的降级分支。
+
+### 指标（seed=42，未回归）
+- 风电 F1 0.9823 / 损失 505,553.0 kWh；光伏 F1 0.9630 / 损失 161,330.9 kWh。
+
 ## v0.1.27
 
 ### 修复（缺可选诊断列静默过度诊断，本轮经用户授权；本次经授权改动了 `src/anomaly.py`）

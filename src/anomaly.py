@@ -187,7 +187,13 @@ def expected_clear_sky_ghi(ts: pd.Series) -> np.ndarray:
 
 
 def detect_pv(df: pd.DataFrame) -> pd.DataFrame:
-    """光伏异常检测，返回含 pred_label / anomaly_score 的副本。"""
+    """光伏异常检测，返回含 pred_label / anomaly_score 的副本。
+
+    缺可选诊断列时**显式跳过依赖该列的判据**并在 attrs["degraded"] 标记（v0.1.28）：
+    - 缺 dc_power_kw：dc_yield / 产额漂移判据、逆变器效率判据不可得 → 跳过；欠性能基准改用 PR 中位。
+    - 缺 module_temp：温度归一化产额比不可得 → 只保留 GHI 超晴空判据（不拿未归一化产额凑）。
+    - 缺 inverter_status：状态码相关判据（限电/降容/停机状态分支）跳过；辐照/产额证据类判据照常。
+    """
     out = df.copy()
     n = len(out)
     pred = np.array(["normal"] * n, dtype=object)
@@ -195,18 +201,26 @@ def detect_pv(df: pd.DataFrame) -> pd.DataFrame:
     if n == 0:
         out["pred_label"] = pred
         out["anomaly_score"] = score
-        return out
+        return _mark_degraded(out, [])
 
     # 必要条件：poa 与 ac_power_kw。缺失则无法诊断，全部按 normal 返回。
     if not _has_cols(out, "poa", "ac_power_kw"):
         out["pred_label"] = pred
         out["anomaly_score"] = score
-        return out
+        missing = [c for c in ("poa", "ac_power_kw") if c not in df.columns]
+        return _mark_degraded(out, missing)
 
     poa = _col(out, "poa")
     ac = _col(out, "ac_power_kw")
-    dc = _col(out, "dc_power_kw")
-    status = out["inverter_status"].to_numpy() if "inverter_status" in out.columns else np.zeros(n, dtype=int)
+    # 缺列不能取默认 0 冒充：dc 全 0 会让 dc_yield=0 → 产额判据对正常白天样本全量误报。
+    has_dc = "dc_power_kw" in out.columns
+    has_temp = "module_temp" in out.columns
+    has_status = "inverter_status" in out.columns
+    has_ghi = "ghi" in out.columns
+    dc = _col(out, "dc_power_kw") if has_dc else np.full(n, np.nan, dtype=float)
+    status = out["inverter_status"].to_numpy() if has_status else np.full(n, -1, dtype=int)
+    # 缺 status 时无法验证「状态正常」前提：以「不排除」处理（证据类判据照常），状态码判据跳过
+    status_normal = (status == C.STATUS_NORMAL) if has_status else np.ones(n, dtype=bool)
 
     work = PM.add_pr_columns(out)
     pr = work["pr"].to_numpy(dtype=float)
@@ -217,7 +231,6 @@ def detect_pv(df: pd.DataFrame) -> pd.DataFrame:
         dc_yield = np.where(ref > 1e-6, dc / ref, np.nan)
 
     # 辐照传感器偏差只能靠 ghi 判断；缺列时退化为不启用该判据
-    has_ghi = "ghi" in out.columns
     if has_ghi:
         cs = expected_clear_sky_ghi(out["timestamp"])
         ghi = _col(out, "ghi")
@@ -225,16 +238,20 @@ def detect_pv(df: pd.DataFrame) -> pd.DataFrame:
     else:
         ghi_excess = np.ones(n, dtype=float)
 
-    # 产额基准：仅状态正常白天样本的中位 dc_yield
+    # 产额基准：仅状态正常白天样本的中位 dc_yield（缺 dc 时用正常白天 PR 中位作降级基准）
     day_mask = (ref > 1e-6) & np.isfinite(pr)
-    normal_day = day_mask & (status == C.STATUS_NORMAL)
-    y_base = float(np.nanmedian(dc_yield[normal_day])) if normal_day.sum() > 5 else 0.9
-    y_base = max(y_base, 0.5)
+    normal_day = day_mask & status_normal
+    if has_dc:
+        y_base = float(np.nanmedian(dc_yield[normal_day])) if normal_day.sum() > 5 else 0.9
+    else:
+        y_base = float(np.nanmedian(pr[normal_day])) if normal_day.sum() > 5 else 0.8
+    y_base = max(y_base, 0.5) if np.isfinite(y_base) else 0.8
 
     # 温度归一化产额：把产额按组件温度折算到 25℃ 基准，抵消高温折减造成的
     # "正常但产额偏低"假象（否则高辐照时段正常样本会被误判为漂移）。
     # ratio = dc_yield / (k · derate)，k 由正常白天样本校准（使中位 ratio≈1）。
-    if "module_temp" in out.columns and normal_day.sum() > 5:
+    # 缺 dc 或 module_temp 时此判据不可得 → 置 NaN 显式跳过（不用未归一化的原始产额凑阈值）。
+    if has_dc and has_temp and normal_day.sum() > 5:
         tmod = _col(out, "module_temp")
         derate = np.clip(1.0 + C.PV_TEMP_COEFF * (tmod - C.PV_STC_TEMP), 0.5, 1.1)
         with np.errstate(invalid="ignore"):
@@ -243,43 +260,54 @@ def detect_pv(df: pd.DataFrame) -> pd.DataFrame:
         with np.errstate(invalid="ignore"):
             yield_ratio = dc_yield / (k_cal * derate)
     else:
-        yield_ratio = np.where(np.isfinite(dc_yield), dc_yield / y_base, np.nan)
+        yield_ratio = np.full(n, np.nan, dtype=float)
 
-    # IsolationForest
-    feat = np.column_stack([pr, poa, ac, ghi_excess, dc_yield, np.where(day_mask, 1.0, 0.0)])
-    if_score = _if_scores(feat)
+    # IsolationForest：只放实际可用的维度（全列时顺序与修复前一致）
+    feat_cols = [pr, poa, ac]
+    if has_ghi:
+        feat_cols.append(ghi_excess)
+    if has_dc:
+        feat_cols.append(dc_yield)
+    feat_cols.append(np.where(day_mask, 1.0, 0.0))
+    if_score = _if_scores(np.column_stack(feat_cols))
     score = np.maximum(score, if_score)
 
-    # shutdown
-    m_shutdown = (status == C.STATUS_SHUTDOWN) | ((ac <= 1.0) & (poa > 150.0))
+    # shutdown（状态码缺列时只留「白天 AC≈0」的物理判据）
+    m_shutdown = ((status == C.STATUS_SHUTDOWN) if has_status else np.zeros(n, dtype=bool)) | \
+                 ((ac <= 1.0) & (poa > 150.0))
     pred[m_shutdown] = "shutdown"
-    # curtailment
-    m_curtail = (status == C.STATUS_CURTAIL)
+    # curtailment（缺 inverter_status 时无依据，跳过）
+    m_curtail = (status == C.STATUS_CURTAIL) if has_status else np.zeros(n, dtype=bool)
     pred[m_curtail & ~m_shutdown] = "curtailment"
     # sensor drift：辐照/辐照度传感器正偏（GHI 超晴空期望）或产额异常。
     #   产额判据用「温度归一化产额比 ratio」，而非原始 dc_yield——避免高温时段正常样本被误判。
     #   ghi 缺失时 ghi_excess 恒为 1，不会触发前一条判据，只剩产额判据。
-    m_drift = (((status == C.STATUS_NORMAL) & (poa > C.PV_DAY_POA_MIN) &
+    #   缺 dc 或 module_temp 时 yield_ratio 为 NaN（不可得）→ 只剩 GHI 判据，不拿未归一化产额凑。
+    m_drift = ((status_normal & (poa > C.PV_DAY_POA_MIN) &
                 ((ghi_excess > C.PV_DRIFT_GHI_EXCESS) |
                  (np.isfinite(yield_ratio) & (yield_ratio < C.PV_DRIFT_YIELD_RATIO))))
                & ~m_shutdown & ~m_curtail)
     pred[m_drift & (pred == "normal")] = "sensor_drift"
     # underperform：降容状态、逆变器效率异常 或 白天 PR 显著低于基准（且未被判漂移）
+    # 缺 dc 时逆变器效率不可得（inv=NaN），该子判据自然不触发；状态码缺列时降容分支跳过。
     inv = PM.inverter_efficiency(dc, ac)
     with np.errstate(invalid="ignore"):
-        m_under = (((status == C.STATUS_DERATED) |
+        m_under = ((((status == C.STATUS_DERATED) if has_status else np.zeros(n, dtype=bool)) |
                     (day_mask & np.isfinite(inv) & (inv < C.PV_UNDER_INV_EFF)) |
                     ((pr < y_base - C.PV_UNDER_PR_MARGIN) & day_mask))
                    & (pred == "normal"))
     pred[m_under] = "underperform"
-    # IF 未知异常兜底
-    m_unknown = (pred == "normal") & day_mask & (if_score > 0.85)
+    # IF 未知异常兜底：完整列时维持原口径；缺 dc/module_temp 时产额特征不稳定（IF 只在
+    # 少量可用维度上打分，尾部略高），只把非常高的分数（>0.95）才兜底为 underperform。
+    if_thr = 0.85 if (has_dc and has_temp) else 0.95
+    m_unknown = (pred == "normal") & day_mask & (if_score > if_thr)
     pred[m_unknown] = "underperform"
 
     out["pred_label"] = pred
     out["anomaly_score"] = np.round(score, 4)
     out["pr"] = np.round(pr, 4)
-    return out
+    missing = [c for c in ("dc_power_kw", "module_temp", "ghi", "inverter_status") if c not in df.columns]
+    return _mark_degraded(out, missing)
 
 
 # ----------------------------------------------------------------------

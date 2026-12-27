@@ -239,6 +239,27 @@ ratio_i  = dc_yield_i / (k · derate_i)        （温度归一化产额，≈1 �
   与 KPI `诊断降级字段`；CLI `analyze` 的 JSON 输出 `degraded`；看板 Tab1/Tab4 `st.warning`；HTML 简报顶部 `诊断降级` 提示块。
 - 隔离策略：IsolationForest 特征在缺 `rotor_rpm` 时只用 `[resid, ws, power, ws_resid]` 四个可用维度；有 `rotor_rpm` 时保持原特征顺序 `[resid, ws, power, rpm, ws_resid]`，行为不变。
 
+### 3.5 光伏缺可选诊断列的降级口径（v0.1.28，经用户授权改诊断文件）
+
+原文件：`src/anomaly.py::detect_pv` / 测试：`tests/test_missing_columns_pv.py`
+
+**缺陷（修复前，全年 seed=42）**：缺 `dc_power_kw` 时 `dc=0` → `dc_yield=0` → 产额漂移判据对正常白天样本全量触发
+（normal→drift 3312、F1 0.4193）；缺 `module_temp` 时退回未温度归一化产额（normal→drift 120、F1 0.9194）。
+
+**修法**：缺列 → 依赖该列的判据显式跳过 + `attrs["degraded"]` 标记；有完整列时逐行不变。
+
+| 缺失列 | 跳过的判据 | 替代/保留 | 修后全年（该列缺失时） |
+|---|---|---|---|
+| `dc_power_kw` | 温度归一化产额漂移判据（`yield_ratio<0.90`）；逆变器效率欠性能判据（`inv<0.85`） | 欠性能基准 `y_base` 改用正常白天样本 PR 中位（0.9128）；保留 GHI 超晴空判据、PR 欠性能判据、状态码判据 | normal 误报 3312→**0**、F1 0.4193→**0.9429**、P **1.000**、drift 召回 0.5029→0.1086（仅剩 GHI 判据，19 条全为真漂移） |
+| `module_temp` | 温度归一化产额判据（不可得，**不拿未归一化产额凑**） | 保留 GHI 超晴空判据、欠性能（PR/逆变器效率） | normal 误报 120→**0**、F1 0.9194→**0.9536**、P 0.9967、drift 召回 0.1086 |
+| `ghi` | GHI 超晴空判据 | 保留温度归一化产额判据 | F1 **0.9630** 不变，drift 0.48→0.4743 |
+| `inverter_status` | 状态码相关：停机状态分支、限电、降容；「状态正常」前提不可验证（按不排除处理，证据类判据照常） | 保留 GHI/产额漂移、PR 欠性能、逆变器效率、物理停机（白天 AC≈0） | 限电/降容召回 0，F1 **0.5199**（真实能力边界） |
+
+- **降级模式 IF 阈值**：缺 `dc_power_kw` 或 `module_temp` 时 IsolationForest 只在少量可用维度上打分，尾部略高；
+  未知异常兜底阈值由 `0.85` 收紧到 `0.95`（`if_thr = 0.85 if (has_dc and has_temp) else 0.95`），避免 15 条正常高辐照样本被误判为欠性能。
+  **完整列时阈值仍为 0.85，指标不变（P 0.9967 / F1 0.9630 / drift 0.480 / normal→drift 0）。
+- 可见降级链路与 §3.4 相同（`attrs["degraded"]` → pipeline `degraded`/KPI → CLI JSON → 看板 warning → HTML 提示块）。
+
 评分类指标见 `src/metrics.py::binary_metrics`、`multiclass_metrics`、`confusion`。
 
 ### 3.2 异常按月汇总（v0.1.17）
