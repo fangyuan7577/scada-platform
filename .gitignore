@@ -22,4 +22,4 @@ Thumbs.db
 
 # ---- AI 协作过程文件（不入库）----
 NEXT_PROMPT.md
-PROJECT_STATE.md
+# 注意：PROJECT_STATE.md 被 tests/test_docs_consistency.py 引用，不能移出库
