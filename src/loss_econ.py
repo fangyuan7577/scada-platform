@@ -17,11 +17,20 @@ from . import pv_model as PM
 
 
 def _finalize(df: pd.DataFrame, theo, actual, price: float, label_col: str) -> pd.DataFrame:
-    """写入理论电量、非负损失电量与金额，并按预测标签归因。"""
-    theo = np.where(np.isfinite(theo), theo, 0.0)
-    actual = np.where(np.isfinite(actual), actual, 0.0)
-    loss = np.clip(theo - actual, 0.0, None)
-    df["theoretical_kwh"] = np.round(theo, 3)
+    """写入理论电量、非负损失电量与金额，并按预测标签归因。
+
+    v0.1.32：实测电量缺失（NaN）时损失**不可得** → `loss_kwh`/`loss_yuan` 记 NaN（不当作 0，
+    否则 max(theo − 0, 0) 会把未知时段全部算成 100% 损失）。NaN 在汇总求和时自动被跳过。
+    理论电量缺失（NaN）同样记 NaN 损失。示例：长缺口插值后剩余 NaN 的 10 h 不再虚增损失。
+    """
+    theo = np.asarray(theo, dtype=float)
+    actual = np.asarray(actual, dtype=float)
+    known = np.isfinite(theo) & np.isfinite(actual)
+    theo0 = np.where(np.isfinite(theo), theo, 0.0)
+    actual0 = np.where(np.isfinite(actual), actual, 0.0)
+    loss = np.clip(theo0 - actual0, 0.0, None)
+    loss[~known] = np.nan
+    df["theoretical_kwh"] = np.round(theo0, 3)
     df["loss_kwh"] = np.round(loss, 3)
     df["loss_yuan"] = np.round(loss * price, 2)
     df["loss_category"] = df[label_col] if label_col in df.columns else "normal"
@@ -167,16 +176,25 @@ def monthly_loss_report(df_loss: pd.DataFrame) -> pd.DataFrame:
 
 
 def loss_summary(df_loss: pd.DataFrame, kind: str) -> dict:
-    """损失摘要 KPI。"""
+    """损失摘要 KPI。
+
+    v0.1.32：`loss_kwh` 为 NaN 的行是「损失不可得」（实测缺失），求和自动跳过，
+    并显式给出 `未知损失行数`；损失率分母只取**损失已知**的行对应的理论电量，避免分子分母错位。
+    """
     if df_loss is None or df_loss.empty:
         return {"总损失电量_kWh": 0.0, "总损失金额_元": 0.0, "损失率": 0.0}
     total_theo = float(df_loss["theoretical_kwh"].sum())
-    total_loss = float(df_loss["loss_kwh"].sum())
+    loss = df_loss["loss_kwh"]
+    known = loss.notna()
+    unknown = int((~known).sum())
+    total_loss = float(loss[known].sum())
+    theo_known = float(df_loss.loc[known, "theoretical_kwh"].sum())
     return {
         "总损失电量_kWh": round(total_loss, 1),
-        "总损失金额_元": round(float(df_loss["loss_yuan"].sum()), 2),
+        "总损失金额_元": round(float(df_loss.loc[known, "loss_yuan"].sum()), 2),
         "理论发电量_kWh": round(total_theo, 1),
-        "损失率": round(total_loss / total_theo, 4) if total_theo > 0 else 0.0,
+        "损失率": round(total_loss / theo_known, 4) if theo_known > 0 else 0.0,
+        "未知损失行数": unknown,
         "类型": kind,
     }
 

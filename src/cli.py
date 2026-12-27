@@ -67,6 +67,7 @@ def cmd_analyze(args) -> int:
         "eval_available": ev_ok,
         "loss_kwh": res["loss_summary"].get("总损失电量_kWh", 0.0),
         "loss_yuan": res["loss_summary"].get("总损失金额_元", 0.0),
+        "unknown_loss_rows": res["loss_summary"].get("未知损失行数", 0),
         "degraded": res.get("degraded", []),
     }
     print(json.dumps(out, ensure_ascii=False))

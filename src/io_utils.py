@@ -237,14 +237,31 @@ def _id_cols(df: pd.DataFrame) -> list[str]:
     return [c for c in ("turbine_id", "plant_id") if c in df.columns]
 
 
-def fill_missing(df: pd.DataFrame, cols: list[str], method: str = "interpolate") -> pd.DataFrame:
-    """缺失处理：线性插值或前向填充（时间序列）。"""
+def fill_missing(df: pd.DataFrame, cols: list[str], method: str = "interpolate",
+                 max_gap: int | None = 2) -> pd.DataFrame:
+    """缺失处理：线性插值或前向填充（时间序列）。
+
+    max_gap（仅 `method="interpolate"`）：只填**连续缺失长度 ≤ max_gap** 的内部缺口；
+    更长的缺口保留 NaN（未知，不猜），尾部/首部缺口也不做外推。`max_gap=None` 恢复旧行为
+    （全量插值 + 两端外推）。
+    为什么：8760 h 年数据里一段 10 h 功率缺失，线性插值会在高风速段填出「连续下降的斜坡」
+    → 理论功率曲线被这些假斜坡污染、且假功率与相邻真实功率错位 → 损失虚高、误报暴增（见 FORMULAS §6.2）。
+    """
     out = df.copy()
     for c in cols:
         if c not in out.columns:
             continue
         if method == "interpolate":
-            out[c] = out[c].interpolate(method="linear", limit_direction="both")
+            if max_gap is None:
+                out[c] = out[c].interpolate(method="linear", limit_direction="both")
+                continue
+            s = pd.to_numeric(out[c], errors="coerce")
+            na = s.isna()
+            # 连续 NaN 游程长度（按相邻行分段，数据已按时间排序）
+            run_len = na.groupby((na != na.shift()).cumsum()).transform("size")
+            interp = s.interpolate(method="linear", limit_area="inside")
+            fillable = na & (run_len <= max_gap) & interp.notna()
+            out[c] = s.where(~fillable, interp)
         elif method == "ffill":
             out[c] = out[c].ffill().bfill()
         elif method == "zero":

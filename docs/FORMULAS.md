@@ -418,6 +418,36 @@ C_i = L_i · price                             （元）
 - 缺失率 = 清洗后（时间有效、去重、越限置 NaN 后）每列 `NaN` 占比，分母是保留下来的有效行数。
 - `QualitySummary.as_dict()` 与 `report.quality_csv_frame()` 均新增「时间无效行」「数值无效置NaN数」两行（旧键不变）。
 
+### 6.2 缺失值填充与未知损失口径（v0.1.32）
+
+原文件：`src/io_utils.py::fill_missing` / `src/loss_econ.py::_finalize` / `loss_summary` / 测试：`tests/test_missing_gap.py`
+
+**缺陷（实测，seed=42）**：`fill_missing` 对整列做线性插值并两端外推 → 年数据中一段 10 h 功率缺失
+（2000 h 样本 index 10..19）被填成 1263→1037 kW 的直线斜坡，插入功率曲线拟合与残差后被识别为大量漂移/欠性能：
+normal→漂移等误报由 296 条涨到 **1311 条**、总损失 **158,017 → 1,358,862 kWh（约 8.6 倍）**、F1 形状崩塌；
+同样 10 h 若不填而直接按 0 算实际电量，`loss = theo − 0 = theo` 也是 100% 虚高；全 NaN 的 AC → 损失 47,882 kWh。
+
+**修法**：
+```
+fill_missing(df, cols, method="interpolate", max_gap=2)
+  连续内部缺口长度 ≤ max_gap → 线性插值
+  连续缺口 > max_gap / 首部 / 尾部 → 保留 NaN（未知，不猜）
+  max_gap=None → 旧行为（全量插值 + 两端外推）
+loss_finalize(theo, actual):
+  known = isfinite(theo) & isfinite(actual)
+  loss_kwh = max(theo − actual, 0)  when known, else NaN（未知，不确定 ≠ 0）
+  loss_yuan = loss_kwh × price
+loss_summary: 求和跳过 NaN；`未知损失行数` = NaN 损失的行数；
+  损失率分母 = 仅损失已知行的 theoretical_kwh（分子分母同口径）；总损失/金额为已知行的和。
+```
+- **修后 2000 h + 10 h 功率缺口**：总损失 157,633.3（基线 158,017.8，−0.24%）、异常 296（=基线）、F1 0.9732（=基线）、
+  缺口 10 行 `loss_kwh` = NaN 且 `未知损失行数=10`；**修复前为 1,358,862 kWh / 1311 异常**。
+- **修后 500 h 光伏 + 10 h AC 缺口**：损失 4,123.8（基线 4,202.2）；**全 NaN AC**：总损失 0、未知行数 50、不再报 47,882。
+- **短缺口不变**：≤2 h 内部缺口仍线性插值（`tests/test_wind.py::test_fill_missing_interpolate` 通过）；**完整无缺失全年数据**：
+  未知行数 0、风电 F1 0.9823 / 损失 505,553.0；光伏 F1 0.9630 / 损失 161,330.9（与基线一致）。
+- **可见性**：pipeline 结果新增 `unknown_loss_rows`；`loss_summary["未知损失行数"]`；CLI JSON 同名字段；看板 Tab5 有未知行时 `st.warning`。
+- **不适用**：`ffill` / `zero` 方法仍为旧行为（未改）；本口径只影响 `interpolate` 与损失汇总。
+
 ---
 
 ## 7. 光伏 PR 双口径对标（v0.1.7）
