@@ -241,6 +241,20 @@ ratio_i  = dc_yield_i / (k · derate_i)        （温度归一化产额，≈1 �
                                           ∨ power−P_theo < −DRIFT_UNDERPERF_RATIO·P_rated )
 其中 ws_resid = 测量风速 − 由转速反推的风速(正常运行样本插值)
 ```
+
+**`ws_resid` 的插值口径（v0.1.36，经用户授权改 `anomaly.py` 的 `_interp_curve`）**：
+```
+对参考 x 的每个不同取值 u：  ȳ(u) = mean{ y_i : x_i = u }     （忽略 NaN）
+ws_implied = interp(rotor_rpm, u(升序), ȳ(u))                  （np.interp 线性插值）
+```
+- 参考 x = `rotor_rpm` 有大量重复（满发 15.0 rpm 533 个点、6.0 rpm 178 个…），`np.argsort(x_ref)` 对相等元素
+  的相对顺序**不保证跨平台一致**（Windows/Linux 排序实现不同）→ 同一 rpm 在不同平台插到不同 ws 值 →
+  ws_resid 不同 → 3 条样本（2023-08-13 20:00 等）预测标签翻转 → 风电 drift 召回 **0.80（Win）/ 0.7943（Linux）**、
+  F1 0.9823 / 0.9819（GitHub Actions 首个 CI run 52100028277 因此失败）。
+- 修法：同一 x 的多个 y **先取均值**，再以唯一升序 x 插值 → 跨平台唯一结果。修复后 Windows 与 Linux 复现环境
+  均为 F1 0.9823 / drift 0.80 / normal→drift 11 / sensor_drift 151；与 v0.1.35 之前的基线数值一致。
+  回归测试：`tests/test_cross_platform_determinism.py`（同 x 取均值、顺序无关、NaN 容忍、全年指标）。
+- 不改阈值、不改判据逻辑；仅让插值对参考点顺序/平台不敏感。
 - `DRIFT_WS_RESID_MPS=1.5 m/s`：未满发时风速虚高（转速无法对应）的阈值。满发附近转速饱和，故仅在 `power<0.9·P_rated` 时启用，避免满发区误报。
 - `DRIFT_UNDERPERF_RATIO=0.15`：残差低于 −0.15·P_rated 视为显著偏低。
 - **可观测上限说明**：合成数据 175 条漂移中，31 条处于满发区（功率已饱和，传感器读数不影响功率），属物理不可观测；其余（斜坡 108 + 掩蔽 28 + 满发边缘 36）可观测。故风电 drift 召回理论可达约 0.80，无法更高。

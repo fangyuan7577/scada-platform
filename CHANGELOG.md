@@ -2,6 +2,25 @@
 
 本文件记录《新能源场站 SCADA 性能评估与异常诊断平台》的版本变更。
 
+## v0.1.36
+
+### 修复（跨平台确定性：风速-转速一致性插值对重复 rpm 的顺序依赖；本次经授权改动了 `src/anomaly.py` 的 `_interp_curve`）
+- **症状**：同一提交 `dc2f6fb`、同一锁定依赖，Windows 本地 338 passed，GitHub Actions（ubuntu-latest）CI run 52100028277
+  在 `Tests` 失败 2 项：`test_docs_consistency::test_readme_metrics_match_real_computation`（风电实算
+  `[0.9915, 0.9726, 0.9819, 0.9704]` vs README `[0.9915, 0.9734, 0.9823, 0.9712]`）与
+  `test_missing_columns::test_with_rpm_labels_unchanged`（drift 召回 0.7943 vs 0.80）。
+- **根因**：`anomaly._interp_curve` 直接 `np.argsort(x_ref)` 后 `np.interp`。参考 x=`rotor_rpm` 有大量重复值
+  （满发 15.0 rpm 533 个点），`np.argsort` 默认对相等元素的相对顺序不保证跨平台一致 → 同一 rpm 在不同平台插到不同 ws →
+  `ws_resid` 不同 → 3 条样本（2023-08-13 20:00 等）的漂移标签翻转（Win 151 vs Linux 150 条 sensor_drift）。
+- **修法**：同一 x 的多个 y 先取均值（忽略 NaN），再以唯一升序 x 线性插值 → 结果与参考点顺序/平台无关。不改阈值、不改判据。
+- **修后**：Windows 与 Linux（WSL Ubuntu + 锁定依赖）均为 F1 **0.9823** / drift 召回 **0.80** / normal→drift 11 / sensor_drift 151；
+  与 v0.1.35 之前数值一致。新增 `tests/test_cross_platform_determinism.py` 5 用例；本地 **343 passed + 1 skipped**、Linux 同。
+- 说明：Linux 复现环境里 `test_docker_build_optional` 因 WSL 内 docker CLI 挂起未纳入本地验证（GitHub CI 上该测试此前为 skip）。
+- **发布流程**：此前用户要求「打 tag 和发 release」因 CI failure 暂停；本修复让 CI 变绿后再继续。
+
+### 指标（seed=42，未回归）
+- 风电 F1 0.9823 / 损失 505,553.0 kWh；光伏 F1 0.9630 / 损失 161,330.9 kWh。
+
 ## v0.1.35
 
 ### 修复（光伏缺 `inverter_status` 时损失基准 `PR_design` 把缺失当「全部正常」；本次经授权改动了 `src/loss_econ.py`）

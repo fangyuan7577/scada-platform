@@ -13,12 +13,12 @@
 
 | 项 | 值 |
 |---|---|
-| 版本 | `0.1.35`（`src/__init__.py::__version__`） |
+| 版本 | `0.1.36`（`src/__init__.py::__version__`） |
 | 分支 | `main`（本地领先 origin 若干提交，**未 push**，遵守"默认不推送"） |
-| 测试 | **338 passed + 1 skipped**（skip=无 docker 的实际构建），`pytest -q` 全绿 |
+| 测试 | **343 passed + 1 skipped**（skip=无 docker 的实际构建），`pytest -q` 全绿 |
 | 代码规模 | src+app 共 16 个文件；单文件均 < 400 行 |
 | 依赖 | 项目内 `.venv/` Python 3.12.14（pandas 3.1.2 / numpy 2.5.5 / scipy 1.18.1 / scikit-learn 1.10.0 / plotly / streamlit / pytest） |
-| 基线自检 | `compileall src app.py` 通过；`scripts/check_encoding.py` 57 文件 OK；中文源码无 `\ufffd` |
+| 基线自检 | `compileall src app.py` 通过；`scripts/check_encoding.py` 58 文件 OK；中文源码无 `\ufffd` |
 | CI | `.github/workflows/ci.yml` 已写（Python 3.12 / compileall / 编码 / pytest）；**未 push，远端未实跑** |
 
 ## 3. 关键指标（合成数据 seed=42，锁定版本，可复现）
@@ -55,7 +55,23 @@ app.py               Streamlit 主流程（侧栏/缓存/编排）
 docs/FORMULAS.md     公式 ↔ 源码 ↔ 测试 对照表
 ```
 
-## 5. 本轮（v0.1.35）做了什么 — 光伏缺 inverter_status 时损失基准不再当「全部正常」（经用户授权）
+## 5. 本轮（v0.1.36）做了什么 — 跨平台确定性：`_interp_curve` 对重复 rpm 的顺序依赖（经用户授权）
+
+> **本次经授权改动了 `src/anomaly.py` 的 `_interp_curve`**。
+
+- **症状**：同一提交 `dc2f6fb`、同一锁定依赖，Windows 本地 338 passed；GitHub Actions（ubuntu-latest）CI run 52100028277
+  在 `Tests` 失败 2 项：`test_docs_consistency::test_readme_metrics_match_real_computation`（风电实算 `[0.9915, 0.9726, 0.9819, 0.9704]` vs README `[0.9915, 0.9734, 0.9823, 0.9712]`）
+  与 `test_missing_columns::test_with_rpm_labels_unchanged`（drift 召回 0.7943 vs 0.80）。
+- **根因**：`_interp_curve` 先 `np.argsort(x_ref)` 再 `np.interp`；参考 x=`rotor_rpm` 有大量重复值（满发 15.0 rpm 533 个点），
+  `np.argsort` 默认对相等元素的相对顺序不保证跨平台一致 → 同一 rpm 在不同平台插到不同 ws → `ws_resid` 不同 →
+  3 条样本（2023-08-13 20:00 等）漂移标签翻转（Win 151 vs Linux 150 条 sensor_drift）。
+- **修法**：同一 x 的多个 y 先取均值（忽略 NaN），再以唯一升序 x 线性插值 → 结果与参考点顺序/平台无关。不改阈值/判据。
+- **修后**：Windows 与 Linux（WSL Ubuntu + 锁定依赖）均为 F1 **0.9823** / drift 召回 **0.80** / normal→drift 11 / sensor_drift 151。
+  新增 `tests/test_cross_platform_determinism.py` 5 用例；本地 **343 passed + 1 skipped**、Linux 同（Linux 复现环境 docker CLI 挂起，`test_docker_build_optional` 用 `-k not docker_build_optional` 排除；CI 上该测试此前为 skip）。
+- 文档：CHANGELOG v0.1.36；FORMULAS §3.1 补插值口径。
+- **发布流程**：用户此前要求「打 tag 和发 release」因 CI failure 暂停；本修复让 CI 变绿后继续（v0.1.36 为发布版本）。
+
+## 5.1 上一轮（v0.1.35）做了什么 — 光伏缺 inverter_status 时损失基准不再当「全部正常」（经用户授权）
 
 > **本次经授权改动了 `src/loss_econ.py`（核心经济口径文件）**；`pipeline.py` 并入 loss 层降级标记。
 
@@ -65,10 +81,10 @@ docs/FORMULAS.md     公式 ↔ 源码 ↔ 测试 对照表
   预测 normal 白天样本 ≤5 退回默认 0.8；无损/无预测标签时退回全部白天（旧行为）。`loss_df.attrs["degraded"]=["inverter_status"]`，
   pipeline 合并进统一 `degraded`/KPI `诊断降级字段`（去重）。
 - **修后**：`PR_design` **0.9155**（预测 normal 白天点 3548）、总损失 **164,746.3**（完整列 161,330.9，差 2.1%）。有状态码逐项不变；检测 F1 不变（缺状态码 F1 0.5199）。
-- 新增 `tests/test_pv_loss_design_degraded.py` 10 用例；**338 passed + 1 skipped**；FORMULAS §4 补降级口径；README §9 同步。
+- 新增 `tests/test_pv_loss_design_degraded.py` 10 用例；当时 338 passed + 1 skipped；FORMULAS §4 补降级口径；README §9 同步。
 - 未改阈值/常数与检测逻辑。
 
-## 5.1 上一轮（v0.1.34）做了什么 — 缺 status 列时的稳健功率曲线拟合（经用户授权）
+## 5.2 上一轮（v0.1.34）做了什么 — 缺 status 列时的稳健功率曲线拟合（经用户授权）
 
 > **本次经授权改动了 `src/wind_model.py`（核心口径文件）**。
 
@@ -81,7 +97,7 @@ docs/FORMULAS.md     公式 ↔ 源码 ↔ 测试 对照表
 - 新增 `tests/test_missing_status_curve.py` 12 用例；**328 passed + 1 skipped**；FORMULAS §1.10；README §9 同步。
 - 未改阈值/常数（复用 0.15 比值）；稳健拟合对非默认/乱序索引、全 0 功率、减半功率等边界有测试。
 
-## 5.2 上一轮（v0.1.33）做了什么 — PR 温度灵敏度不可得时不再返回全 0（经用户授权）
+## 5.3 上一轮（v0.1.33）做了什么 — PR 温度灵敏度不可得时不再返回全 0（经用户授权）
 
 > **本次经授权改动了 `src/pv_model.py`（核心口径文件）**；`ui_tabs.py` 看板同步。
 
@@ -94,7 +110,7 @@ docs/FORMULAS.md     公式 ↔ 源码 ↔ 测试 对照表
   **316 passed + 1 skipped**；FORMULAS §2.6、README §9/§10 同步。
 - 未改主 PR 口径、异常检测和任何阈值。
 
-## 5.3 上一轮（v0.1.32）做了什么 — 缺失值长缺口不再被插值伪造、未知损失不再当 0（经用户授权）
+## 5.4 上一轮（v0.1.32）做了什么 — 缺失值长缺口不再被插值伪造、未知损失不再当 0（经用户授权）
 
 > **本次经授权改动了 `src/io_utils.py` / `src/loss_econ.py`（核心口径文件）**。
 
@@ -108,7 +124,7 @@ docs/FORMULAS.md     公式 ↔ 源码 ↔ 测试 对照表
 - 新增 `tests/test_missing_gap.py` 13 用例；**309 passed + 1 skipped**；FORMULAS §6.2；README §9。
 - 未改 `ffill`/`zero` 填充方式、异常判定阈值与检测逻辑。
 
-## 5.4 上一轮（v0.1.31）做了什么 — 无 true_label 时评估指标显示「不可得」而非 0.0
+## 5.5 上一轮（v0.1.31）做了什么 — 无 true_label 时评估指标显示「不可得」而非 0.0
 
 - **缺陷**：真实上传数据无 `true_label` → `evaluate_detection` 返回空 metrics → pipeline 用 `.get("f1", 0.0)` 写成 KPI 0.0；
   HTML 输出「二分类 F1：0.0000」；看板 Tab4 KPI 显示 0.000；CLI `analyze` 输出 `f1: 0.0`——看起来像「模型很差」，实为「没算」。
@@ -118,7 +134,7 @@ docs/FORMULAS.md     公式 ↔ 源码 ↔ 测试 对照表
 - 新增 `tests/test_no_label_metrics.py` 10 用例；**296 passed + 1 skipped**；FORMULAS §3.6；README §9 同步。
 - 未改核心口径文件（pipeline/cli/report/ui_tabs 属编排与展示层）。
 
-## 5.5 上一轮（v0.1.30）做了什么 — 光伏缺 dc 时逆变器效率不再静默报 0.0（经用户授权）
+## 5.6 上一轮（v0.1.30）做了什么 — 光伏缺 dc 时逆变器效率不再静默报 0.0（经用户授权）
 
 > **本次经授权改动了 `src/pv_model.py`（核心口径文件）**；`pipeline.py` / `ui_tabs.py` 同步降级可见。
 
@@ -131,7 +147,7 @@ docs/FORMULAS.md     公式 ↔ 源码 ↔ 测试 对照表
 - 新增 `tests/test_pv_degraded_efficiency.py` 8 用例；**286 passed + 1 skipped**；FORMULAS §2.3 补缺列口径。
 - 正常路径 η_inv 计算、PR/损失与阈值不变；光伏 F1 0.9630 / 风电 F1 0.9823。
 
-## 5.6 上一轮（v0.1.29）做了什么 — 容量因子差距的小时数口径修复（经用户授权）
+## 5.7 上一轮（v0.1.29）做了什么 — 容量因子差距的小时数口径修复（经用户授权）
 
 > **本次经授权改动了 `src/wind_model.py`（核心口径文件）**。用户已授权修复缺陷类改动。
 
@@ -146,7 +162,7 @@ docs/FORMULAS.md     公式 ↔ 源码 ↔ 测试 对照表
 - 新增 `tests/test_cf_gap_partial.py` 10 用例；**278 passed + 1 skipped**；FORMULAS §1.7 补口径。
 - `evaluate_wind.summary["容量因子"]` 口径未动；风电 F1/损失不变。
 
-## 5.7 上一轮（v0.1.28）做了什么 — 光伏缺可选诊断列不再静默误报（经用户授权）
+## 5.8 上一轮（v0.1.28）做了什么 — 光伏缺可选诊断列不再静默误报（经用户授权）
 
 > **本次经授权改动了 `src/anomaly.py`（核心诊断口径文件）**。
 
@@ -161,7 +177,7 @@ docs/FORMULAS.md     公式 ↔ 源码 ↔ 测试 对照表
 - 新增 `tests/test_missing_columns_pv.py` 14 用例；**268 passed + 1 skipped**；FORMULAS §3.5；README §9 同步。
 - 未改 config 阈值/常数。可见降级链沿用 v0.1.27（attrs → pipeline degraded/KPI → CLI JSON → 看板 warning → HTML 提示）。
 
-## 5.8 上一轮（v0.1.27）做了什么 — 缺可选诊断列不再静默过度诊断（经用户授权）
+## 5.9 上一轮（v0.1.27）做了什么 — 缺可选诊断列不再静默过度诊断（经用户授权）
 
 > **本次经授权改动了 `src/anomaly.py`（核心诊断口径文件）**，另改 pipeline/cli/report/ui_tabs 以让降级可见。
 
@@ -176,7 +192,7 @@ docs/FORMULAS.md     公式 ↔ 源码 ↔ 测试 对照表
 - 新增 `tests/test_missing_columns.py` 13 用例；**254 passed + 1 skipped**；FORMULAS §3.4；README §9 重写（并补记光伏缺列仍存问题）。
 - 未改阈值/常数；完整列指标与损失不变。光伏缺列同类问题已在本轮 v0.1.28 修复。
 
-## 5.9 上一轮（v0.1.26）做了什么 — 工程化门禁
+## 5.10 上一轮（v0.1.26）做了什么 — 工程化门禁
 
 - `Dockerfile`：`RUN python -m src.synth_data || true` → 去掉 `|| true`，合成数据生成失败即构建失败；
   `FROM python:3.11-slim` → `python:3.12-slim`（锁定的 numpy 2.5.5 / scipy 1.18.1 / scikit-learn 1.10.0 声明
@@ -187,7 +203,7 @@ docs/FORMULAS.md     公式 ↔ 源码 ↔ 测试 对照表
 - **241 passed + 1 skipped**；合成数据生成与仓库内 `data/sample_*.csv` SHA-256 一致（可复现）。
 - 未执行：`docker build`（本机无 Docker）、`git push` 与远端 CI；均如实标注，不宣称已验。
 
-## 5.10 上一轮（v0.1.25）做了什么 — 文档与口径一致性
+## 5.11 上一轮（v0.1.25）做了什么 — 文档与口径一致性
 
 - README §7 指标表对齐真实计算：光伏旧行（P 0.959 / R 0.925 / F1 0.942 / Macro 0.899 / drift 0.44）已过期，
   改为 P 0.9967 / R 0.9315 / F1 0.9630 / Macro 0.9273 / drift 0.48 / normal 0.9995；风电补 4 位小数。
@@ -200,7 +216,7 @@ docs/FORMULAS.md     公式 ↔ 源码 ↔ 测试 对照表
   **228 passed + 1 skipped**；AGENTS.md 用例数同步。未改计算逻辑。
 - 交接/口径核对结论：README §9 缺可选列降级说明仍成立（见下一轮候选）。
 
-## 5.11 上一轮（v0.1.24）做了什么 — 数据清洗鲁棒性
+## 5.12 上一轮（v0.1.24）做了什么 — 数据清洗鲁棒性
 
 - `io_utils.clean_frame`：测量列统一转数值，脏文本置 `NaN` 并计数 `n_invalid_numeric`（修复 `TypeError: str < float` 崩溃）；
   新增 `n_invalid_time` 显式记录无效时间被剔除行数；时间解析改 `format="mixed"` 支持同列混用日期格式。
@@ -208,92 +224,92 @@ docs/FORMULAS.md     公式 ↔ 源码 ↔ 测试 对照表
 - `report.quality_csv_frame` / `QualitySummary.as_dict` 增两行计数（旧键不变）；FORMULAS §6 / §6.1；CHANGELOG v0.1.24。
 - 新增 `tests/test_clean_robustness.py` 11 用例；**219 passed + 1 skipped**；检测指标与损失不变。
 
-## 5.12 上一轮（v0.1.23）摘要
+## 5.13 上一轮（v0.1.23）摘要
 
 - 新增 `pv_model.pr_temp_sensitivity`（三档温度系数期望 PR，spread≈2.54pp）；pipeline 增 pr_sensitivity，Tab3 显示。
 - 只做离线灵敏度不改主口径；新增 5 测试，**208 passed + 1 skipped**；FORMULAS §2.6。
 
-## 5.13 上一轮（v0.1.22）摘要
+## 5.14 上一轮（v0.1.22）摘要
 
 - 新增 `anomaly.attribution_frame`；pipeline 增 `attribution`（true_label 仅离线对照）。
 - 看板 Tab4 + HTML 增按类 TP/FP/FN 诊断表，无真值安全跳过。新增 5 测试，**203 passed + 1 skipped**；FORMULAS §3.3。
 
-## 5.14 上一轮（v0.1.21）摘要
+## 5.15 上一轮（v0.1.21）摘要
 
 - 新增 `wind_model.capacity_factor_gap`（Weibull 理论 CF vs 实际 CF）；summary 增理论容量因子/差距，Tab2 显示。
 - （原计划的限电平坦截断检测因数据不支撑、会伤 precision，按纪律改做本目标。）新增 6 测试，**198 passed + 1 skipped**；FORMULAS §1.7。
 
-## 5.15 上一轮（v0.1.20）摘要
+## 5.16 上一轮（v0.1.20）摘要
 
 - 新增 `report.ReportInputs` dataclass 收敛报告参数；export_html_report/export_all 支持 inputs=，旧签名完全兼容。
 - cli/ui_tabs 调用点改用 dataclass；新增 5 测试，**192 passed + 1 skipped**。
 
-## 5.16 上一轮（v0.1.19）摘要
+## 5.17 上一轮（v0.1.19）摘要
 
 - 新增 `loss_econ.recoverable_loss`：限电(外部) vs 欠性能/漂移(可修复) 拆分，含 recoverable_kwh/yuan。
 - pipeline 暴露 recoverable；看板 Tab5 增可恢复损失 KPI；HTML 损失小节增摘要。
 - 新增 6 测试，**187 passed + 1 skipped**；FORMULAS §4.2。
 
-## 5.17 上一轮（v0.1.18）摘要
+## 5.18 上一轮（v0.1.18）摘要
 
 - 新增 `src/cli.py`（argparse）：`synth`/`analyze`/`report` 子命令，复用 pipeline/report 不复制口径。
 - 新增 5 测试，**181 passed + 1 skipped**；README 增 CLI 用法。
 
-## 5.18 上一轮（v0.1.17）摘要
+## 5.19 上一轮（v0.1.17）摘要
 
 - 新增 `metrics.anomaly_by_month`（pred_label×月计数，求和=记录数）；Tab4 增汇总表+异常清单下载。
 - 新增 5 测试，**176 passed + 1 skipped**；FORMULAS §3.2。
 
-## 5.19 上一轮（v0.1.16）摘要
+## 5.20 上一轮（v0.1.16）摘要
 
 - 新增 `tests/test_packaging.py`（Dockerfile/dockerignore/requirements/脚本静态校验）。
 - 修复真实问题：`scripts/*.bat` 含中文违反纯 ASCII 规则，已全部改纯 ASCII；setup.bat 增 Python≥3.11 检查。
 - README 增 Docker 运行小节；**171 passed + 1 skipped**。
 
-## 5.20 上一轮（v0.1.15）摘要
+## 5.21 上一轮（v0.1.15）摘要
 
 - 新增数据质量报告：`quality_csv_frame`/`export_quality`/`quality_html`，HTML 增「数据质量」小节。
 - `data_quality` 参数与风机质量 `quality` 区分；看板 Tab1/Tab6 增质量报告下载；新增 6 测试，**165 全绿**；FORMULAS §5.2。
 
-## 5.21 上一轮（v0.1.14）摘要
+## 5.22 上一轮（v0.1.14）摘要
 
 - `report.export_all` 支持 `low_pr`/`quality`：光伏导出 `low_pr_<kind>.csv`。
 - HTML 增「风机质量与风资源」「低 PR 日诊断」小节，无数据给占位不崩；新增 5 测试，**159 全绿**；FORMULAS §5.1。
 
-## 5.22 上一轮（v0.1.13）摘要
+## 5.23 上一轮（v0.1.13）摘要
 
 - 新增 `wind_model.fit_weibull` / `wind_power_density` / `weibull_theoretical_energy`（Weibull 风资源评估）。
 - `evaluate_wind.summary` 增 Weibull_k/c；Tab2 显示；config 增 AIR_DENSITY_DEFAULT。
 - quad 积分 vs 网格积分偏差≈0.0%（自洽）；新增 8 测试，**154 全绿**；FORMULAS §1.6。
 
-## 5.23 上一轮（v0.1.12）摘要
+## 5.24 上一轮（v0.1.12）摘要
 
 - 光伏漂移判据改温度归一化产额比（`ratio<0.90`），normal→drift 误报 52→0；
   光伏 P 0.9967 / F1 0.963 / MacroF1 0.927 / driftR 0.480（均提升），underR 仍 1.0。
 - 新增 `anomaly.attribution_summary`（离线 TP/FP/FN）；新增 8 测试，**146 全绿**。
 - 更新 FORMULAS §3.0 / CHANGELOG / 版本 0.1.12。
 
-## 5.24 上三轮（v0.1.9 / 0.1.10 / 0.1.11）摘要
+## 5.25 上三轮（v0.1.9 / 0.1.10 / 0.1.11）摘要
 
 - v0.1.9：风电 `bin_quality`（覆盖率分子取有效区间[3,25]）+ Tab2 三个 KPI；127 测试。
 - v0.1.10：光伏 `low_pr_diagnosis`（逆变器效率低/低辐照/疑似欠性能归因）+ Tab3 表；134 测试。
 - v0.1.11：`detect_wind`/`compute_wind_loss` 支持复用 `ev`，`evaluate_wind` 调用 3→1；138 测试。
 
-## 5.25 上一轮（v0.1.8）摘要
+## 5.26 上一轮（v0.1.8）摘要
 
 - 新增 `src/ui_guard.py`（纯函数）：空表/缺列/无有效时间为阻断，样本过少/跨度不足为提示。
 - `app.py` 前置校验 + `run_analysis` try/except，阻断即提示不分析、异常展开 `st.exception`，不白屏。
 - 空 CSV/无关文件上传场景实测：有明确中文提示、不崩溃；Streamlit 健康 200。
 - `config.py` 增 `MIN_ROWS_WARN`/`MIN_DAYS_WARN`；新增 7 测试，**121 全绿**。
 
-## 5.26 上一轮（v0.1.7）摘要
+## 5.27 上一轮（v0.1.7）摘要
 
 - 新增 `src/validate_pv.py`：光伏 PR 双口径对标（ours=IEC 61724 能量口径；ref=解析期望，不读 AC）。
 - 日聚合偏差 mean_abs_diff=**0.0105**（<0.02 门限）；逐小时 0.0722（噪声放大，仅明细）。
 - 产出 `reports/pv_pr_deviation.csv`；README「8.1 对标验证」偏差表；FORMULAS §7。
 - 新增 8 个测试（含 ref 独立性验证），**114 全绿**。
 
-## 5.27 上一轮（v0.1.6）摘要
+## 5.28 上一轮（v0.1.6）摘要
 
 - 新增 `loss_econ.monthly_loss_report`（月度损失电量/金额/损失率/主因），pipeline 增 `monthly_report` 键。
 - 看板 Tab5 增月度损失报表 + CSV 下载；HTML 简报增「月度损失报表」小节。
@@ -301,7 +317,7 @@ docs/FORMULAS.md     公式 ↔ 源码 ↔ 测试 对照表
 - 新增 6 个测试（月度报表列/求和一致/主因合法/零损月/空输入/HTML 含月度节），**106 全绿**。
 - 更新 FORMULAS 4.1 / CHANGELOG / 版本 0.1.6。
 
-## 5.28 更早（v0.1.5）摘要
+## 5.29 更早（v0.1.5）摘要
 - 风电新增「掩蔽式漂移」判据（状态正常 + 功率≈0 + 风速≥切入 + 转速≈0），drift 召回 0.697→0.800，F1 不变、Macro-F1↑。
 - 光伏欠性能 PR 边距 0.15→0.20，二分类 F1 0.920→0.942、Macro-F1 0.884→0.899。
 - 异常诊断阈值全部移入 `config.py` 常量，便于调参与追溯。
@@ -312,7 +328,7 @@ docs/FORMULAS.md     公式 ↔ 源码 ↔ 测试 对照表
 
 ```powershell
 cd D:\开发空间\scada-platform
-.venv\Scripts\python.exe -m pytest -q                     # 应 338 passed + 1 skipped
+.venv\Scripts\python.exe -m pytest -q                     # 应 343 passed + 1 skipped
 .venv\Scripts\python.exe -m compileall src app.py         # 应 exit 0
 .venv\Scripts\python.exe scripts\check_encoding.py       # 应 [encoding] OK
 .venv\Scripts\python.exe -m streamlit run app.py          # 看板

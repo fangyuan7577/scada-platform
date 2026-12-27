@@ -32,12 +32,26 @@ from . import pv_model as PM
 # 工具
 # ----------------------------------------------------------------------
 def _interp_curve(x_ref, y_ref, x_query) -> np.ndarray:
-    """基于参考点的线性插值。"""
+    """基于参考点的线性插值（同一 x 的多个参考点先取 y 均值 → 跨平台确定，见 FORMULAS §3.7）。
+
+    为什么不能直接 `np.argsort(x_ref)`：参考 x（转速）有大量重复值（满发 15 rpm 就有 533 个点），
+    而 numpy 的默认排序对相等元素的相对顺序不保证与平台无关（Windows/Linux 排序实现不同），
+    导致同一 rpm 对应到不同 y，风速-转速一致性残差在不同平台出现差异（2023-08-13 等 3 条样本的
+    预测标签翻转，drift 召回 0.80 vs 0.7943）。对重复 x 取 y 均值后排序唯一，结果与平台无关。
+    """
     x_ref = np.asarray(x_ref, dtype=float)
     y_ref = np.asarray(y_ref, dtype=float)
-    order = np.argsort(x_ref)
-    x_ref, y_ref = x_ref[order], y_ref[order]
-    return np.interp(np.asarray(x_query, dtype=float), x_ref, y_ref)
+    q = np.asarray(x_query, dtype=float)
+    if x_ref.size == 0:
+        return np.full(q.shape, np.nan, dtype=float)
+    ux, inv = np.unique(x_ref, return_inverse=True)   # ux 已升序且唯一
+    y = y_ref.astype(float)
+    finite = np.isfinite(y)
+    sums = np.bincount(inv, weights=np.where(finite, y, 0.0))
+    cnt = np.bincount(inv, weights=finite.astype(float))
+    with np.errstate(invalid="ignore", divide="ignore"):
+        agg = np.where(cnt > 0, sums / cnt, np.nan)
+    return np.interp(q, ux, agg)
 
 
 def _col(out: pd.DataFrame, name: str, default: float = 0.0) -> np.ndarray:
