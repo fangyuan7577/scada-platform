@@ -19,3 +19,7 @@ reports/*.html
 # ---- 系统 ----
 .DS_Store
 Thumbs.db
+
+# ---- AI 协作过程文件（不入库）----
+NEXT_PROMPT.md
+PROJECT_STATE.md
