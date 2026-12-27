@@ -73,12 +73,12 @@ Weibull 两参数: f(v) = (k/c)·(v/c)^(k−1)·exp(−(v/c)^k)
 - 实测全年合成数据：k≈1.90、c≈8.53 m/s、风功率密度≈542 W/m²、年理论电量≈5.08 GWh。
 - 口径差异说明：分箱积分是**离散**（按 0.5 m/s 箱），Weibull 积分是**连续**，两者口径不同，故本包以「quad vs 网格」自洽校验，不宣称与分箱法等同。
 
-### 1.7 Weibull 理论容量因子 vs 实际容量因子（v0.1.21）
-原文件：`src/wind_model.py::capacity_factor_gap` / 测试：`tests/test_cf_gap.py`
+### 1.7 Weibull 理论容量因子 vs 实际容量因子（v0.1.21；小时数口径 v0.1.29）
+原文件：`src/wind_model.py::capacity_factor_gap` / 测试：`tests/test_cf_gap.py`、`tests/test_cf_gap_partial.py`
 
 ```
 cf_theoretical = weibull_theoretical_energy / (P_rated · hours)
-cf_actual      = capacity_factor(actual_power)
+cf_actual      = capacity_factor(actual_power, n_hours=hours)
 gap            = cf_theoretical − cf_actual
 gap_ratio      = gap / cf_theoretical
 ```
@@ -86,6 +86,14 @@ gap_ratio      = gap / cf_theoretical
   实际 CF 必然 ≤ 理论 CF（差距即各类损失的能量占比）。若 `gap < 0`（实际高于理论）说明曲线或数据异常。
 - 实测全年合成数据：理论 CF≈0.290、实际 CF≈0.256、gap≈0.0345（gap_ratio≈11.9%），与损失率同量级，合理。
 - `evaluate_wind.summary` 增 `理论容量因子` / `容量因子差距`（向后兼容）。
+
+**小时数口径（v0.1.29 修复）**：`hours` 默认 `None` → 实际 CF 的分母取**数据实际有效功率点数**（逐小时数据即数据覆盖小时数）；
+理论 CF 仍按 8760 h 年化（`e_theo` 与 `hours` 成正比、归一化抵消，对 hours 不敏感）。
+- 修复前 `hours` 默认写死 8760：上传数据通常不足一年，`cf_actual = ΣP/(P_rated·8760)` 被压低 1~29 倍，
+  300 h 数据实际 CF **0.0116**（正确 0.3392）、gap **0.3626**（正确 0.0350）、gap_ratio 0.969（正确 0.0935），
+  与同页 `summary["容量因子"]=0.3392` 自相矛盾。
+- 修后恒等式 `summary["容量因子差距"] == summary["理论容量因子"] − summary["容量因子"]` 对 300/2000/8760 h 均成立（§1.7 测试）。
+- 显式传 `hours=` 仍按调用者给的时长（向后兼容）；全年 8760 行三指标与修复前完全一致（0.2901 / 0.2556 / 0.0345）。
 
 ### 1.8 功率曲线拟合优度 R²
 原文件：`src/metrics.py::r2_score_np` / 测试：`tests/test_wind.py::test_r2_perfect`

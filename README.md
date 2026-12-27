@@ -72,7 +72,7 @@ scada-platform/
 │   ├── loss_econ.py     # 损失电量与金额
 │   ├── report.py        # CSV/HTML 报告导出
 │   └── pipeline.py      # 端到端编排
-├── tests/               # pytest（当前 268 passed + 1 skipped，见第 6.2 节命令）
+├── tests/               # pytest（当前 278 passed + 1 skipped，见第 6.2 节命令）
 ├── data/                # 生成的 CSV
 ├── reports/             # 导出的报告（运行时生成）
 └── docs/FORMULAS.md     # 公式与源码/测试对照
@@ -240,7 +240,7 @@ scripts\run_app.bat
 |---|---|
 | `python -m src.synth_data` | 生成 `data/sample_wind.csv`、`data/sample_pv.csv` |
 | `streamlit run app.py` | 五页签看板（数据概览 / 评估 / 异常 / 损失 / 报告；含月度损失报表下载） |
-| `pytest -q` | 268 passed + 1 skipped（skip=本机无 docker 的实际构建） |
+| `pytest -q` | 278 passed + 1 skipped（skip=本机无 docker 的实际构建） |
 | `src.pipeline.run_wind_pipeline` / `run_pv_pipeline` | 返回统一字典，含 `monthly_report` 与光伏 `low_pr_diag` |
 | `src.report.export_all` | 导出汇总 CSV / 异常清单 CSV / 月度损失 / 低 PR / HTML 简报 |
 | `src.report.export_quality` | 导出数据质量报告 CSV |

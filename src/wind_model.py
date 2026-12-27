@@ -79,7 +79,7 @@ def weibull_theoretical_energy(k: float, c: float, rated_kw: float = C.WIND_RATE
 
 
 def capacity_factor_gap(speed, actual_power_kw, rated_kw: float = C.WIND_RATED_KW,
-                        hours: float = 8760.0) -> dict:
+                        hours: float | None = None) -> dict:
     """Weibull 理论容量因子 vs 实际容量因子对标（口径见 docs/FORMULAS.md §1.7）。
 
     - cf_theoretical：由风速 Weibull 分布积分功率曲线得理论年发电量 / (额定×时长)，
@@ -87,12 +87,18 @@ def capacity_factor_gap(speed, actual_power_kw, rated_kw: float = C.WIND_RATED_K
     - cf_actual：实测功率容量因子。
     - gap = cf_theoretical − cf_actual；gap_ratio = gap / cf_theoretical。
     理论≥实际为正常（实际含各类损失）；若实际 > 理论，说明功率曲线或数据存在异常（负 gap）。
+
+    hours：数据覆盖的小时数；**默认 None = 用实际有效功率点数**（上传数据通常不足 8760 行）。
+    修复前默认写死 8760，partial-year 数据上 cf_actual 被压到 1/29（300 h: 0.0116 而非 0.3392），
+    gap 虚高到 0.3626，与同页 summary["容量因子"] 自相矛盾。cf_theoretical 对 hours 不敏感
+    （e_theo 与 hours 成正比、归一化后抵消），仍按 8760 h 年化。
     """
     v = np.asarray(speed, dtype=float)
     p = np.asarray(actual_power_kw, dtype=float)
     wf = fit_weibull(v)
-    e_theo = weibull_theoretical_energy(wf["k"], wf["c"], rated_kw=rated_kw, hours=hours)
-    cf_theo = e_theo / (rated_kw * hours) if rated_kw > 0 and hours > 0 else 0.0
+    hours_theory = float(hours) if hours is not None else 8760.0
+    e_theo = weibull_theoretical_energy(wf["k"], wf["c"], rated_kw=rated_kw, hours=hours_theory)
+    cf_theo = e_theo / (rated_kw * hours_theory) if rated_kw > 0 and hours_theory > 0 else 0.0
     cf_act = M.capacity_factor(p, rated_kw, n_hours=hours)
     gap = cf_theo - cf_act
     return {
@@ -229,6 +235,7 @@ def evaluate_wind(df: pd.DataFrame, power_col: str = "power_kw",
     summary["Weibull_k"] = wf["k"]
     summary["Weibull_c"] = wf["c"]
     # 理论容量因子 vs 实际容量因子对标（gap 为正表示实际受损失影响）
+    # 不传 hours：实际 CF 按数据实际有效小时数（= 有效功率点个数）计算，与 summary["容量因子"] 同口径
     cg = capacity_factor_gap(df[speed_col], df[power_col], rated_kw=rated_kw)
     summary["理论容量因子"] = cg["cf_theoretical"]
     summary["容量因子差距"] = cg["gap"]
