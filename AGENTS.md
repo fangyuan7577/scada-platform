@@ -13,6 +13,7 @@
 - 测试：`.venv\Scripts\python.exe -m pytest -q`（当前 **343 passed + 1 skipped**；用例数 ≥ 30）。核心逻辑离线可测，不依赖浏览器 / Streamlit 服务。
 - 运行环境：项目内 `.venv` 是 **Python 3.12**；锁定的 numpy/scipy/scikit-learn 要求 ≥3.12，Dockerfile 镜像与 setup.bat 检查已同步 3.12。
 - 改指标/口径/文档数字后跑 `tests/test_docs_consistency.py`：它会重算 README §7 指标表并与代码比对，不一致即失败。
+- **升版本必须同步 `PROJECT_STATE.md` 的版本号**：`tests/test_docs_consistency.py` 会断言 `PROJECT_STATE.md` 含当前 `__version__`，只改 `src/__init__.py` 不改 PROJECT_STATE.md 会导致 CI 失败。
 - 提交前哨兵：`.venv\Scripts\python.exe scripts\check_encoding.py`（全仓文本 UTF-8、无 `\ufffd`/私用区）；CI 同款步骤见 `.github/workflows/ci.yml`。
 
 ## 2. 技术栈与依赖
