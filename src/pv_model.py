@@ -200,15 +200,16 @@ def pr_temp_sensitivity(df: pd.DataFrame, poa_col: str = "poa",
     返回三档 pr_ref_gamma 及其相对基准(γ=−0.004)的 ΔPR（百分点）与极差 spread_pp。
     仅离线灵敏度分析，不改变 analytical_pr 主口径。
     """
-    empty = {"gamma_-0.003": 0.0, "gamma_-0.004": 0.0, "gamma_-0.005": 0.0,
-             "delta_pp_vs_base": {}, "spread_pp": 0.0, "n_samples": 0}
+    unavailable = {"gamma_-0.003": None, "gamma_-0.004": None, "gamma_-0.005": None,
+                   "delta_pp_vs_base": {}, "spread_pp": None, "n_samples": 0,
+                   "available": False}
     if df is None or len(df) == 0 or poa_col not in df.columns or temp_col not in df.columns:
-        return empty
+        return unavailable
     poa = pd.to_numeric(df[poa_col], errors="coerce").to_numpy(dtype=float)
     tmod = pd.to_numeric(df[temp_col], errors="coerce").to_numpy(dtype=float)
     day = np.isfinite(poa) & (poa > 100.0) & np.isfinite(tmod)
     if day.sum() == 0:
-        return empty
+        return unavailable
     poa_d = poa[day]
     t_d = tmod[day]
     w = np.maximum(poa_d, 1e-6)
@@ -225,4 +226,5 @@ def pr_temp_sensitivity(df: pd.DataFrame, poa_col: str = "poa",
                               for g in PR_GAMMA_SENSITIVITY}
     out["spread_pp"] = round((vals[-0.003] - vals[-0.005]) * 100.0, 3)
     out["n_samples"] = int(day.sum())
+    out["available"] = True
     return out

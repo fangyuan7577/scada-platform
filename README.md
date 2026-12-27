@@ -72,7 +72,7 @@ scada-platform/
 │   ├── loss_econ.py     # 损失电量与金额
 │   ├── report.py        # CSV/HTML 报告导出
 │   └── pipeline.py      # 端到端编排
-├── tests/               # pytest（当前 309 passed + 1 skipped，见第 6.2 节命令）
+├── tests/               # pytest（当前 316 passed + 1 skipped，见第 6.2 节命令）
 ├── data/                # 生成的 CSV
 ├── reports/             # 导出的报告（运行时生成）
 └── docs/FORMULAS.md     # 公式与源码/测试对照
@@ -234,10 +234,10 @@ scripts\run_app.bat
     缺 `ghi`：GHI 判据跳过（F1 0.963 不变）；缺 `inverter_status`：状态码判据跳过（限电/降容不可识别，F1 0.5199，属真实降级）。
   - 降级模式下 IsolationForest 的未知异常兜底阈值由 0.85 收紧到 0.95（只用少量可用维度打分时避免 15 条正常高辐照样本被误判为欠性能）。
   - 缺 `dc_power_kw` 时 `evaluate_pv.summary["逆变器效率均值"]` 为 `None`（看板显示「不可得」），「列存在但全夜间无有效值」仍为 0.0（v0.1.30）。
+  - `pr_temp_sensitivity` 在缺 `module_temp` / `poa`、空输入、全夜间或全 NaN 时不再返回全 0：`gamma_*`/`spread_pp` 为 `None`、
+    `n_samples=0`、`available=False`，看板 Tab3 显示不可得提示而非 0.00 百分点（v0.1.33）。
 
-> **剩余的静默问题（已登记，见 NEXT_PROMPT）**：`pv_model.pr_temp_sensitivity` 在缺 `module_temp` / `poa`、
-> 全夜间或全 NaN 时返回全 0 + `spread_pp=0.0` + `n_samples=0`，与「测出来灵敏度为 0」无法区分（应 None/不可得）；
-> 另外 `wind_model.evaluate_wind` 在缺 `status` 列时拟合功率曲线会把限电/欠性能/停机样本也纳入正常运行样本（无降级提示）。
+> **剩余的静默问题（已登记，见 NEXT_PROMPT）**：`wind_model.evaluate_wind` 在缺 `status` 列时拟合功率曲线会把限电/欠性能/停机样本也纳入正常运行样本（无降级提示）。
 
 > **健壮性 / 无数据兜底**：看板经 `src/ui_guard.check_analysis_inputs` 前置校验——空表、缺必需列、无有效时间列等**阻断级问题**
 > 会给出明确提示并停止分析（不白屏、不抛栈）；样本过少（<24 行）或时间跨度不足（<2 天）仅提示「结论仅供参考」但允许分析；
@@ -251,7 +251,7 @@ scripts\run_app.bat
 |---|---|
 | `python -m src.synth_data` | 生成 `data/sample_wind.csv`、`data/sample_pv.csv` |
 | `streamlit run app.py` | 五页签看板（数据概览 / 评估 / 异常 / 损失 / 报告；含月度损失报表下载） |
-| `pytest -q` | 309 passed + 1 skipped（skip=本机无 docker 的实际构建） |
+| `pytest -q` | 316 passed + 1 skipped（skip=本机无 docker 的实际构建） |
 | `src.pipeline.run_wind_pipeline` / `run_pv_pipeline` | 返回统一字典，含 `monthly_report` 与光伏 `low_pr_diag` |
 | `src.report.export_all` | 导出汇总 CSV / 异常清单 CSV / 月度损失 / 低 PR / HTML 简报 |
 | `src.report.export_quality` | 导出数据质量报告 CSV |

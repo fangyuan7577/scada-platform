@@ -2,6 +2,22 @@
 
 本文件记录《新能源场站 SCADA 性能评估与异常诊断平台》的版本变更。
 
+## v0.1.33
+
+### 修复（PR 温度灵敏度不可得时返回全 0；本次经授权改动了 `src/pv_model.py`）
+- **缺陷**：`pv_model.pr_temp_sensitivity` 在缺 `module_temp` / `poa`、空输入、全夜间或全 NaN 时返回
+  `{"gamma_-0.003": 0.0, ..., "spread_pp": 0.0, "n_samples": 0}` 全 0 字典；看板 Tab3 的 `if sens:` 对非空 dict 恒真，
+  会把「PR 温度灵敏度 0.00 百分点 / 期望PR 0.0000」当正常结果展示，与「实测灵敏度确实为 0」无法区分。
+- **修法**：不可得 → `gamma_*` 与 `spread_pp` 为 `None`、`n_samples=0`、`delta_pp_vs_base={}`、`available=False`；
+  可用时数值不变并带 `available=True`。看板 Tab3 仅在 `available` 时显示该 KPI，否则 `st.info` 提示「不可得（缺 module_temp/poa 或白天样本不足）」。
+- **可用值不变（seed=42 全年）**：γ −0.003→0.9027、−0.004→0.8899、−0.005→0.8772，spread 2.543 百分点，n_samples 3890。
+- **测试口径调整**：`tests/test_pr_sensitivity.py::test_sensitivity_empty` 原断言 `spread_pp == 0.0`，按修复后的正确行为改为 `None`；
+  同文件补充缺 module_temp / 缺 poa / 全夜间 / 全 NaN / 文本列 / 部分 NaN 等 12 用例。**316 passed + 1 skipped**。
+- 同步 FORMULAS §2.6、README §9、CHANGELOG；未改主 PR 口径与任何阈值。
+
+### 指标（seed=42，未回归）
+- 风电 F1 0.9823 / 损失 505,553.0 kWh；光伏 F1 0.9630 / 损失 161,330.9 kWh。
+
 ## v0.1.32
 
 ### 修复（缺失值处理：长缺口线性插值伪造数据、未知损失被当成 0 或 100%；本次经授权改动了 `io_utils.py` / `loss_econ.py`）

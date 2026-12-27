@@ -161,10 +161,13 @@ def tab_pv(row: dict):
              ("逆变器效率", s.get("逆变器效率均值") if s.get("逆变器效率均值") is not None else "不可得（缺 dc_power_kw）"),
              ("总发电量 (MWh)", round(s.get("总发电量_kWh", 0) / 1000, 1))])
     # 温度系数灵敏度（±0.001 /℃ 三档对期望 PR 的影响）
-    sens = row.get("pr_sensitivity") or {}
-    if sens:
-        kpi_row([("PR 温度灵敏度 (±0.001/℃)", f"{sens.get('spread_pp', 0):.2f} 百分点"),
-                 ("期望PR(γ=-0.004)", f"{sens.get('gamma_-0.004', 0):.4f}")])
+    sens = row.get("pr_sensitivity")
+    if sens is not None:
+        if sens.get("available"):
+            kpi_row([("PR 温度灵敏度 (±0.001/℃)", f"{sens.get('spread_pp', 0):.2f} 百分点"),
+                     ("期望PR(γ=-0.004)", f"{sens.get('gamma_-0.004', 0):.4f}")])
+        else:
+            st.info("PR 温度灵敏度不可得：缺少 module_temp / poa 或白天有效样本不足，未计算（不代表灵敏度为 0）。")
 
     work = ev["work"]
     col1, col2 = st.columns(2)
