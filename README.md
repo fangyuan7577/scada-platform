@@ -72,7 +72,7 @@ scada-platform/
 │   ├── loss_econ.py     # 损失电量与金额
 │   ├── report.py        # CSV/HTML 报告导出
 │   └── pipeline.py      # 端到端编排
-├── tests/               # pytest（70 用例）
+├── tests/               # pytest（当前 228 passed + 1 skipped，见第 6.2 节命令）
 ├── data/                # 生成的 CSV
 ├── reports/             # 导出的报告（运行时生成）
 └── docs/FORMULAS.md     # 公式与源码/测试对照
@@ -174,11 +174,14 @@ scripts\run_app.bat
 
 | 场站 | 二分类 Precision | 二分类 Recall | 二分类 F1 | 多分类 Macro-F1 |
 |---|---|---|---|---|
-| 风电 | 0.991 | 0.973 | **0.982** | **0.971** |
-| 光伏 | 0.959 | 0.925 | **0.942** | **0.899** |
+| 风电 | 0.9915 | 0.9734 | **0.9823** | **0.9712** |
+| 光伏 | 0.9967 | 0.9315 | **0.9630** | **0.9273** |
 
-各类召回（风电）：normal 1.00、curtailment 1.00、shutdown 1.00、underperform 1.00、sensor_drift 0.80。
-各类召回（光伏）：normal 0.98、curtailment 1.00、shutdown 1.00、underperform 1.00、sensor_drift 0.44。
+各类召回（风电）：normal 0.9985、curtailment 1.00、shutdown 1.00、underperform 1.00、sensor_drift 0.80。
+各类召回（光伏）：normal 0.9995、curtailment 1.00、shutdown 1.00、underperform 1.00、sensor_drift 0.48。
+
+> 上表由 `src.pipeline.run_wind_pipeline(SD.generate_wind_dataframe())` 与对应光伏流程实算得到，
+> 数值随算法/阈值改动会变化；`tests/test_docs_consistency.py` 会重算并核对本表与代码一致。
 > 传感器漂移最难识别，且受**物理可观测性上限**约束（风电满发区、光伏夜间样本无信号）：风电上限≈0.80（已达成）、
 > 光伏上限≈0.503。指标为**真实计算**而非硬编码，`.venv` 锁定版本下可复现；阈值假设见 `docs/FORMULAS.md` 3.1。
 
@@ -201,11 +204,13 @@ scripts\run_app.bat
 | 口径 | 样本数 | 平均绝对偏差 | P95 绝对偏差 | 最大绝对偏差 |
 |---|---|---|---|---|
 | **日聚合（主验收，IEC 61724）** | 365 天 | **0.0105** | 0.0308 | 0.0476 |
-| 逐小时（明细参考，受噪声放大） | 3890 h | 0.0722 | 0.3899 | 0.9805 |
+| 逐小时·仅正常状态（`compare_pr` + 白天过滤） | 3400 h | 0.0252 | 0.0619 | 0.2433 |
+| 逐时段·全部状态（`compare_pr` 原表，白天） | 3890 h | 0.0722 | 0.3899 | 0.9805 |
 
 > 结论：日聚合口径平均偏差约 **1.05 个百分点**（< 2 个百分点门限），说明 PR 计算与理论期望一致。
-> 逐小时偏差较大，源于合成数据 3% 的实测噪声在瞬时比值上被放大，属预期。
-> 逐时段明细见 `reports/pv_pr_deviation.csv`。**所有数字为真实计算，未调参凑数。**
+> 逐时段偏差较大，源于合成数据 3% 的实测噪声在瞬时比值上被放大，且全部状态口径混入了故障样本，属预期。
+> `daily_compare_pr` 只统计状态正常样本（与日聚合同口径）；`reports/pv_pr_deviation.csv` 为日聚合明细（365 天）。
+> **所有数字为真实计算，未调参凑数；`tests/test_docs_consistency.py` 重算核对。**
 
 ## 9. 已知局限
 
@@ -229,8 +234,8 @@ scripts\run_app.bat
 | 入口 | 说明 |
 |---|---|
 | `python -m src.synth_data` | 生成 `data/sample_wind.csv`、`data/sample_pv.csv` |
-| `streamlit run app.py` | 六页签看板（含 Tab5 月度损失报表下载） |
-| `pytest -q` | 165+ 用例，全绿 |
+| `streamlit run app.py` | 五页签看板（数据概览 / 评估 / 异常 / 损失 / 报告；含月度损失报表下载） |
+| `pytest -q` | 228 passed + 1 skipped（skip=本机无 docker 的实际构建） |
 | `src.pipeline.run_wind_pipeline` / `run_pv_pipeline` | 返回统一字典，含 `monthly_report` 与光伏 `low_pr_diag` |
 | `src.report.export_all` | 导出汇总 CSV / 异常清单 CSV / 月度损失 / 低 PR / HTML 简报 |
 | `src.report.export_quality` | 导出数据质量报告 CSV |
@@ -252,4 +257,3 @@ docker run -p 8501:8501 scada-platform
 本项目采用 [MIT License](LICENSE)。
 
 > 免责声明：内置数据为合成数据，结果仅用于方法演示与售前估算，不构成运行考核依据。
-

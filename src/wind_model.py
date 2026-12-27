@@ -243,7 +243,7 @@ def evaluate_wind(df: pd.DataFrame, power_col: str = "power_kw",
 
 def bin_quality(bin_table: pd.DataFrame, min_count: int = C.WIND_BIN_MIN_COUNT,
                 v_in: float = C.WIND_CUT_IN, v_out: float = C.WIND_CUT_OUT) -> dict:
-    """分箱质量诊断（口径见 docs/FORMULAS.md §1.5）。
+    """分箱质量诊断（口径见 docs/FORMULAS.md §1.4.1）。
 
     定义（分母取**功率曲线有效区间** [v_in, v_out]，因为切入以下/切出以上天然无
     正常发电样本，纳入分母会把物理必然的空白误判为数据缺陷）：

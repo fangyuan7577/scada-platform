@@ -10,7 +10,8 @@
 - **禁止修改 `pv-calc`、`wss-capopt` 等其他仓库**；禁止整仓扫描无关项目。
 - **`true_label` 仅用于离线评估，禁止作为模型输入特征**。
 - 单个源码文件建议 ≤ 400 行，超长需模块化拆分。
-- 测试：`.venv\Scripts\python.exe -m pytest -q`（当前 **208 passed + 1 skipped**；用例数 ≥ 30）。核心逻辑离线可测，不依赖浏览器 / Streamlit 服务。
+- 测试：`.venv\Scripts\python.exe -m pytest -q`（当前 **228 passed + 1 skipped**；用例数 ≥ 30）。核心逻辑离线可测，不依赖浏览器 / Streamlit 服务。
+- 改指标/口径/文档数字后跑 `tests/test_docs_consistency.py`：它会重算 README §7 指标表并与代码比对，不一致即失败。
 
 ## 2. 技术栈与依赖
 

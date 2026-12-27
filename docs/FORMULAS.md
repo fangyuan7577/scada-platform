@@ -87,14 +87,14 @@ gap_ratio      = gap / cf_theoretical
 - 实测全年合成数据：理论 CF≈0.290、实际 CF≈0.256、gap≈0.0345（gap_ratio≈11.9%），与损失率同量级，合理。
 - `evaluate_wind.summary` 增 `理论容量因子` / `容量因子差距`（向后兼容）。
 
-### 1.5 功率曲线拟合优度 R²
+### 1.8 功率曲线拟合优度 R²
 原文件：`src/metrics.py::r2_score_np` / 测试：`tests/test_wind.py::test_r2_perfect`
 
 ```
 R² = 1 − Σ(P_actual−P_theo)² / Σ(P_actual−mean(P_actual))²
 ```
 
-### 1.6 残差
+### 1.9 残差
 原文件：`src/wind_model.py::evaluate_wind`、`deviation_summary`
 
 ```
