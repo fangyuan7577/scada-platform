@@ -2,6 +2,24 @@
 
 本文件记录《新能源场站 SCADA 性能评估与异常诊断平台》的版本变更。
 
+## v0.1.31
+
+### 修复（无 true_label 时离线评估指标被写成 0.0，实为「未计算」）
+- **缺陷**：上传真实 SCADA 数据通常没有 `true_label`，`metrics.evaluate_detection` 返回空 dict，
+  `pipeline` 却用 `.get("f1", 0.0)` 把 KPI `二分类F1`/`多分类MacroF1` 写成 0.0；HTML 简报输出「二分类 F1：0.0000」；
+  看板 Tab4 KPI 显示 0.000；CLI `analyze` 输出 `f1=0.0`。这些看起来像「模型很差」，实为「没算（无真值）」。
+- **修法**：汇总/展示层统一区分「不可得」与「零分」——
+  - `pipeline` 结果新增 `eval_available: bool`，无真值时 KPI `二分类F1`/`多分类MacroF1` 为 `None`，新增 KPI `离线评估`（可用/不可得（缺 true_label））；
+  - CLI `analyze` JSON：无真值时 `f1/precision/recall/macro_f1` 为 `null`，新增 `eval_available`；
+  - 看板 Tab4：无真值时 KPI 显示「不可得」+ `st.info` 提示，不再显示 0.000；
+  - HTML 简报：「二、异常检测评估」小节显示「不可得」+ 缺 true_label 说明，KPI 里 `None` 显示为「不可得」而非 `None`。
+- **不变**：有 true_label 时数值与之前完全一致；无真值时预测/损失/可恢复损失照常计算；底层 `metrics` 的「空输入 f1=0.0」口径未动（仅展示层区分）。
+- 新增 `tests/test_no_label_metrics.py` 10 用例；**296 passed + 1 skipped**；FORMULAS §3.6；README §9 同步。
+- 本次未改核心口径文件（pipeline/cli/report/ui_tabs 为编排与展示层）。
+
+### 指标（seed=42，未回归）
+- 风电 F1 0.9823 / 损失 505,553.0 kWh；光伏 F1 0.9630 / 损失 161,330.9 kWh。
+
 ## v0.1.30
 
 ### 修复（光伏缺 dc_power_kw 时逆变器效率静默报 0.0；本次经授权改动了 `src/pv_model.py`）

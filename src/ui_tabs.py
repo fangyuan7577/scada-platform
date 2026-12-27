@@ -224,8 +224,15 @@ def tab_anomaly(row: dict):
     metrics = row["metrics"]
     b = metrics["binary"]
     mc = metrics["multiclass"]
-    kpi_row([("二分类 Precision", f"{b.get('precision',0):.3f}"), ("二分类 Recall", f"{b.get('recall',0):.3f}"),
-             ("二分类 F1", f"{b.get('f1',0):.3f}"), ("多分类 Macro-F1", f"{mc.get('macro_f1',0):.3f}")])
+    eval_ok = row.get("eval_available", bool(b))
+    if eval_ok:
+        kpi_row([("二分类 Precision", f"{b.get('precision',0):.3f}"), ("二分类 Recall", f"{b.get('recall',0):.3f}"),
+                 ("二分类 F1", f"{b.get('f1',0):.3f}"), ("多分类 Macro-F1", f"{mc.get('macro_f1',0):.3f}")])
+    else:
+        # 无 true_label：离线评估不可得，不能把「没算」显示成 0.000
+        kpi_row([("二分类 Precision", "不可得"), ("二分类 Recall", "不可得"),
+                 ("二分类 F1", "不可得"), ("多分类 Macro-F1", "不可得")])
+        st.info("缺少 true_label：离线评估指标不可得（上传真实数据通常没有真值标签）；预测结果与损失仍可用于运行诊断。")
 
     col1, col2 = st.columns(2)
     with col1:

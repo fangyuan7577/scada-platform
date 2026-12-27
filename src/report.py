@@ -113,7 +113,7 @@ def export_anomaly_csv(df: pd.DataFrame, path, cols: list[str] | None = None) ->
 def _kpi_html(kpis: dict) -> str:
     items = "".join(
         f'<div class="kpi"><div class="kpi-label">{html.escape(str(k))}</div>'
-        f'<div class="kpi-value">{html.escape(str(v))}</div></div>'
+        f'<div class="kpi-value">{html.escape("不可得" if v is None else str(v))}</div></div>'
         for k, v in kpis.items()
     )
     return f'<div class="kpi-grid">{items}</div>'
@@ -175,6 +175,23 @@ def export_html_report(path, *, inputs: ReportInputs | None = None,
     binary = metrics.get("binary", {}) if metrics else {}
     multi = metrics.get("multiclass", {}) if metrics else {}
     per_recall = multi.get("per_class_recall", {}) if multi else {}
+
+    # 无 true_label 时离线评估不可得：显示「不可得」，不能把没算的指标写成 0.0000
+    if binary:
+        metric_html = (
+            f'<div class="metric">二分类 Precision：{binary.get("precision", 0):.4f}</div>'
+            f'<div class="metric">二分类 Recall：{binary.get("recall", 0):.4f}</div>'
+            f'<div class="metric">二分类 F1：{binary.get("f1", 0):.4f}</div>'
+            f'<div class="metric">多分类 Macro-F1：{multi.get("macro_f1", 0):.4f}</div>'
+        )
+    else:
+        metric_html = (
+            '<div class="metric">二分类 Precision：不可得</div>'
+            '<div class="metric">二分类 Recall：不可得</div>'
+            '<div class="metric">二分类 F1：不可得</div>'
+            '<div class="metric">多分类 Macro-F1：不可得</div>'
+            '<p>（缺少 true_label：离线评估指标不可得，未计算；预测结果与损失不受影响。）</p>'
+        )
 
     recall_rows = "".join(
         f"<tr><td>{html.escape(str(k))}</td><td>{'' if v is None else f'{v:.4f}'}</td></tr>"
@@ -238,10 +255,7 @@ table.tbl th{{background:#eff6ff;}}
 {qual_section}
 
 <h2>二、异常检测评估</h2>
-<div class="metric">二分类 Precision：{binary.get('precision', 0):.4f}</div>
-<div class="metric">二分类 Recall：{binary.get('recall', 0):.4f}</div>
-<div class="metric">二分类 F1：{binary.get('f1', 0):.4f}</div>
-<div class="metric">多分类 Macro-F1：{multi.get('macro_f1', 0):.4f}</div>
+{metric_html}
 <table class="tbl"><tr><th>类别</th><th>召回率</th></tr>{recall_rows}</table>
 
 <p><b>按类误报/漏报诊断（离线真值对照）</b></p>

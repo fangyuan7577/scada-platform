@@ -55,13 +55,16 @@ def cmd_analyze(args) -> int:
     res = (PL.run_wind_pipeline if args.kind == "wind" else PL.run_pv_pipeline)(df, price=args.price)
     b = res["metrics"]["binary"]
     mc = res["metrics"]["multiclass"]
+    ev_ok = bool(res.get("eval_available"))
     out = {
         "kind": args.kind,
         "records": len(res["df"]),
-        "f1": round(b.get("f1", 0.0), 4),
-        "precision": round(b.get("precision", 0.0), 4),
-        "recall": round(b.get("recall", 0.0), 4),
-        "macro_f1": round(mc.get("macro_f1", 0.0), 4),
+        # 无 true_label 时离线评估不可得：输出 null，不伪装成 0.0
+        "f1": round(b["f1"], 4) if ev_ok else None,
+        "precision": round(b["precision"], 4) if ev_ok else None,
+        "recall": round(b["recall"], 4) if ev_ok else None,
+        "macro_f1": round(mc["macro_f1"], 4) if ev_ok else None,
+        "eval_available": ev_ok,
         "loss_kwh": res["loss_summary"].get("总损失电量_kWh", 0.0),
         "loss_yuan": res["loss_summary"].get("总损失金额_元", 0.0),
         "degraded": res.get("degraded", []),

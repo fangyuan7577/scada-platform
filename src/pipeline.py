@@ -27,16 +27,21 @@ def _assemble(kind: str, det, quality, ev, metrics, loss_df,
     for col in ev.get("degraded", []) or []:
         if col not in degraded:
             degraded.append(col)
+    # 缺 true_label（真实上传数据通常没有）时离线评估指标不可得：
+    # 不能把「没算」写成 0.0（看起来像 F1=0 的差模型），应留 None 并显式标注不可得。
+    eval_available = bool(metrics.get("binary"))
     kpis.update({
         "记录数": len(det),
         "异常记录数": int((det["pred_label"] != "normal").sum()),
-        "二分类F1": round(metrics["binary"].get("f1", 0.0), 4),
-        "多分类MacroF1": round(metrics["multiclass"].get("macro_f1", 0.0), 4),
+        "二分类F1": round(metrics["binary"].get("f1", 0.0), 4) if eval_available else None,
+        "多分类MacroF1": round(metrics["multiclass"].get("macro_f1", 0.0), 4) if eval_available else None,
+        "离线评估": "可用" if eval_available else "不可得（缺 true_label）",
         "诊断降级字段": "、".join(degraded) if degraded else "无",
     })
     return {
         "kind": kind, "df": det, "quality": quality, "eval": ev,
         "degraded": degraded,
+        "eval_available": eval_available,
         "metrics": metrics, "loss_df": loss_df, "loss_summary": loss_sum,
         "loss_by_cat": LE.aggregate_by_category(loss_df),
         "loss_by_day": LE.aggregate_by_period(loss_df, "D"),

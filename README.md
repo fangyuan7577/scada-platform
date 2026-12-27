@@ -72,7 +72,7 @@ scada-platform/
 │   ├── loss_econ.py     # 损失电量与金额
 │   ├── report.py        # CSV/HTML 报告导出
 │   └── pipeline.py      # 端到端编排
-├── tests/               # pytest（当前 286 passed + 1 skipped，见第 6.2 节命令）
+├── tests/               # pytest（当前 296 passed + 1 skipped，见第 6.2 节命令）
 ├── data/                # 生成的 CSV
 ├── reports/             # 导出的报告（运行时生成）
 └── docs/FORMULAS.md     # 公式与源码/测试对照
@@ -219,7 +219,9 @@ scripts\run_app.bat
 - 未使用深度学习，异常诊断为规则 + 统计阈值 + IsolationForest 组合。
 - 电价口径简化为固定上网电价，未计入分时电价、补贴、考核罚款等。
 - 传感器漂移识别召回偏低（尤其光伏），需更多特征/时序模型提升。
-- `true_label` 仅用于离线评估，生产中不可得。
+- `true_label` 仅用于离线评估，生产中不可得。**缺 `true_label` 时离线评估指标（P/R/F1/Macro-F1/按类 TP/FP/FN）为「不可得」**：
+  pipeline KPI `二分类F1`/`多分类MacroF1` 为 `None`、新增 `eval_available`/`离线评估`；CLI JSON 四指标为 `null`；看板与 HTML 简报显示「不可得」——
+  不再把「没算」显示成 0.0 / 0.0000（v0.1.31）。预测标签、损失与可恢复损失照常计算。
 - 上传 CSV 只做**列名与时间列**的最低校验（`io_utils.validate_schema`）；不做单位/量纲/时区一致性校验，也不做跨文件对齐。
 - 缺可选列时**对应判据显式跳过、不取默认值冒充**，并在 `attrs["degraded"]` / `kpis["诊断降级字段"]` / CLI JSON `degraded` / 看板警告 / HTML 简报顶部提示块中**可见降级**（v0.1.27 风电、v0.1.28 光伏）：
   - 风电缺 `rotor_rpm`：掩蔽式漂移、转速-风速一致性判据、停机转速分支跳过（保留功率残差判据）——全年 F1 0.9823→0.9714、drift 召回 0.80→0.5829、normal→drift 11→0；
@@ -240,7 +242,7 @@ scripts\run_app.bat
 |---|---|
 | `python -m src.synth_data` | 生成 `data/sample_wind.csv`、`data/sample_pv.csv` |
 | `streamlit run app.py` | 五页签看板（数据概览 / 评估 / 异常 / 损失 / 报告；含月度损失报表下载） |
-| `pytest -q` | 286 passed + 1 skipped（skip=本机无 docker 的实际构建） |
+| `pytest -q` | 296 passed + 1 skipped（skip=本机无 docker 的实际构建） |
 | `src.pipeline.run_wind_pipeline` / `run_pv_pipeline` | 返回统一字典，含 `monthly_report` 与光伏 `low_pr_diag` |
 | `src.report.export_all` | 导出汇总 CSV / 异常清单 CSV / 月度损失 / 低 PR / HTML 简报 |
 | `src.report.export_quality` | 导出数据质量报告 CSV |

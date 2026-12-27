@@ -277,6 +277,22 @@ ratio_i  = dc_yield_i / (k · derate_i)        （温度归一化产额，≈1 �
 
 评分类指标见 `src/metrics.py::binary_metrics`、`multiclass_metrics`、`confusion`。
 
+### 3.6 无 true_label 时离线评估「不可得」口径（v0.1.31）
+
+原文件：`src/pipeline.py::_assemble` / `src/cli.py::cmd_analyze` / `src/report.py::export_html_report` / `src/ui_tabs.py::tab_anomaly`
+测试：`tests/test_no_label_metrics.py`
+
+- **口径**：离线评估（P/R/F1/Macro-F1/混淆矩阵/按类 TP/FP/FN）依赖 `true_label`；真实上传数据通常没有真值 →
+  这些指标 **不可得 = 未计算**，**不等于 0 分**。底层 `metrics.binary_metrics([],[])` 的空输入返回 0.0 不变（纯函数契约），
+  只在**汇总/展示层**区分「不可得」与「零分」。
+- **pipeline**：`eval_available = bool(metrics["binary"])`；无真值时 KPI `二分类F1` / `多分类MacroF1` = `None`，
+  新增 KPI `离线评估` = `"不可得（缺 true_label）"`（有真值 `"可用"`）；结果字典新增 `eval_available`。
+- **CLI `analyze`**：无真值时 JSON 的 `f1/precision/recall/macro_f1` 为 `null`，`eval_available: false`。
+- **看板 Tab4**：无真值时 KPI 显示「不可得」并 `st.info` 说明（此前显示 0.000）；预测分布/分数时间线/损失照常。
+- **HTML 简报**：无真值时「二、异常检测评估」显示「不可得」+ 缺 true_label 说明；
+  KPI 中 `None` 值显示为「不可得」（不显示 `None`）；有真值时数值与修复前一致。
+- **不受影响**：无真值时预测标签、异常记录数、损失/可恢复损失/月度报表照常计算；`true_label` 仍只用于离线评估，绝不作为特征。
+
 ### 3.2 异常按月汇总（v0.1.17）
 
 原文件：`src/metrics.py::anomaly_by_month` / 测试：`tests/test_anomaly_month.py`
