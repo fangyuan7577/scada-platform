@@ -14,12 +14,12 @@
 | 项 | 值 |
 |---|---|
 | 版本 | `0.1.36`（`src/__init__.py::__version__`） |
-| 分支 | `main`（本地领先 origin 若干提交，**未 push**，遵守"默认不推送"） |
+| 分支 | `main` == `origin/main` == `5df8114`（已 push；工作区干净）；tag `v0.1.36` 已推送并发布 GitHub Release（2026-12-27） |
 | 测试 | **343 passed + 1 skipped**（skip=无 docker 的实际构建），`pytest -q` 全绿 |
 | 代码规模 | src+app 共 16 个文件；单文件均 < 400 行 |
 | 依赖 | 项目内 `.venv/` Python 3.12.14（pandas 3.1.2 / numpy 2.5.5 / scipy 1.18.1 / scikit-learn 1.10.0 / plotly / streamlit / pytest） |
 | 基线自检 | `compileall src app.py` 通过；`scripts/check_encoding.py` 58 文件 OK；中文源码无 `\ufffd` |
-| CI | `.github/workflows/ci.yml` 已写（Python 3.12 / compileall / 编码 / pytest）；**未 push，远端未实跑** |
+| CI | `.github/workflows/ci.yml`（Python 3.12 / compileall / 编码 / pytest）；run 52104878445（001ac97）与 52105154066（5df8114，tag 所在提交）均 **completed success**；52100028277（dc2f6fb）为失败记录（v0.1.36 修复） |
 
 ## 3. 关键指标（合成数据 seed=42，锁定版本，可复现）
 
@@ -69,7 +69,7 @@ docs/FORMULAS.md     公式 ↔ 源码 ↔ 测试 对照表
 - **修后**：Windows 与 Linux（WSL Ubuntu + 锁定依赖）均为 F1 **0.9823** / drift 召回 **0.80** / normal→drift 11 / sensor_drift 151。
   新增 `tests/test_cross_platform_determinism.py` 5 用例；本地 **343 passed + 1 skipped**、Linux 同（Linux 复现环境 docker CLI 挂起，`test_docker_build_optional` 用 `-k not docker_build_optional` 排除；CI 上该测试此前为 skip）。
 - 文档：CHANGELOG v0.1.36；FORMULAS §3.1 补插值口径。
-- **发布流程**：用户此前要求「打 tag 和发 release」因 CI failure 暂停；本修复让 CI 变绿后继续（v0.1.36 为发布版本）。
+- **发布**：2026-12-27 打 annotated tag `v0.1.36` → 推送 → GitHub Release 已发布（非 draft/非 prerelease，assets 0；发布说明 `releases/v0.1.36.md`；CI run 52105154066 for `5df8114` = success）。此前 v0.1.35 的 tag/Release 因 CI failure 暂停未发布，以本版 v0.1.36 作为发布版本。
 
 ## 5.1 上一轮（v0.1.35）做了什么 — 光伏缺 inverter_status 时损失基准不再当「全部正常」（经用户授权）
 
