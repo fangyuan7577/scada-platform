@@ -352,6 +352,15 @@ C_i = L_i · price                             （元）
 - 按 `pred_label` 归因为 `loss_category`。
 - 默认 `price=0.3949 元/kWh`（售前口径）。
 
+**缺 `inverter_status` 时的 `PR_design` 降级口径（v0.1.35，经用户授权改 `loss_econ.py`）**：
+- 缺陷（实测，seed=42 全年）：原实现 `status = out["inverter_status"] if 有列 else zeros` → 缺列时 `normal_day` = 全部白天样本
+  （含限电/欠性能/停机）→ `PR_design` 从正常白天中位 **0.9128** 变成全白天中位 **0.9057** → 总损失 **161,330.9→152,391.2（−5.5%）**，且无降级标记。
+- 修法：缺 `inverter_status` 时用**预测为 normal 的白天样本**的 PR 中位作降级基准（`pred_label` 来自检测，不读 `true_label`）；
+  预测 normal 的白天样本 ≤5 时退回默认 0.8（不变）。返回的 loss DataFrame `attrs["degraded"]=["inverter_status"]`；
+  pipeline 把 `loss_df.attrs["degraded"]` 并入统一 `degraded` / KPI `诊断降级字段`（去重）。
+- 修后（缺状态码全年）：`PR_design` = **0.9155**（预测 normal 的白天点 3548 个），总损失 **164,746.3**（完整列 161,330.9，差 2.1%；修前 −5.5%）；
+  无 `pred_label` 时退回全部白天样本（旧行为，仍安全不崩）。有 `inverter_status` 时逐项不变（161,330.9）。检测指标不变（缺状态码 F1 仍 0.5199）。
+
 ### 4.1 月度损失报表口径（v0.1.6）
 
 原文件：`src/loss_econ.py::monthly_loss_report` / 测试：`tests/test_loss_report.py::test_monthly_loss_report_*`

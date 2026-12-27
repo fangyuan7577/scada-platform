@@ -2,6 +2,22 @@
 
 本文件记录《新能源场站 SCADA 性能评估与异常诊断平台》的版本变更。
 
+## v0.1.35
+
+### 修复（光伏缺 `inverter_status` 时损失基准 `PR_design` 把缺失当「全部正常」；本次经授权改动了 `src/loss_econ.py`）
+- **缺陷（实测，seed=42 全年）**：`compute_pv_loss` 缺 `inverter_status` 时 `status=zeros` → `normal_day` = 全部白天样本
+  （含限电/欠性能/停机）→ `PR_design` 从正常白天中位 **0.9128** 变成全白天中位 **0.9057** → 总损失 **161,330.9→152,391.2（−5.5%）**，且无降级标记。
+- **修法**：缺 `inverter_status` 时用**预测为 normal 的白天样本** PR 中位作降级基准（`pred_label` 来自检测，不读 `true_label`）；
+  预测 normal 白天样本 ≤5 时退回默认 0.8（不变）。返回 loss DataFrame `attrs["degraded"]=["inverter_status"]`；
+  pipeline 把 `loss_df.attrs["degraded"]` 并入统一 `degraded` / KPI `诊断降级字段`（与 anomaly 标记去重）。
+- **修后（缺状态码全年）**：`PR_design` **0.9155**（预测 normal 的白天点 3548 个）、总损失 **164,746.3**（完整列 161,330.9，差 2.1%；修前 −5.5%）；
+  无 `pred_label` 时退回全部白天样本（旧行为，安全不崩）。有 `inverter_status` 时逐项不变（161,330.9）；检测 F1 不变（缺状态码仍 0.5199）。
+- 新增 `tests/test_pv_loss_design_degraded.py` 10 用例；**338 passed + 1 skipped**；FORMULAS §4「缺 inverter_status 时的 PR_design 降级口径」；README §9 同步。
+- 未改阈值/常数与检测逻辑。
+
+### 指标（seed=42，未回归）
+- 风电 F1 0.9823 / 损失 505,553.0 kWh；光伏 F1 0.9630 / 损失 161,330.9 kWh。
+
 ## v0.1.34
 
 ### 修复（风电缺 `status` 列时把限电/欠性能/停机样本纳入功率曲线拟合；本次经授权改动了 `src/wind_model.py`）

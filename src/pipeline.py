@@ -75,6 +75,11 @@ def run_pv_pipeline(df_raw: pd.DataFrame, price: float = C.DEFAULT_PRICE) -> dic
     metrics = M.evaluate_detection(det, "true_label", "pred_label", labels=C.LABELS)
     loss_df = LE.compute_pv_loss(det, price=price)
     res = _assemble("pv", det, quality, ev, metrics, loss_df, "pv")
+    # 损失计算层（缺 inverter_status 时 design_pr 走降级基准）也会带 degraded，并入统一列表去重
+    for col in loss_df.attrs.get("degraded", []) or []:
+        if col not in res["degraded"]:
+            res["degraded"].append(col)
+            res["kpis"]["诊断降级字段"] = "、".join(res["degraded"])
     res["low_pr_diag"] = PM.low_pr_diagnosis(df)
     res["pr_sensitivity"] = PM.pr_temp_sensitivity(df)
     return res

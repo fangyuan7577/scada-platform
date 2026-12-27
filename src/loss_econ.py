@@ -60,7 +60,12 @@ def compute_wind_loss(df: pd.DataFrame, price: float = C.DEFAULT_PRICE,
 
 def compute_pv_loss(df: pd.DataFrame, price: float = C.DEFAULT_PRICE,
                     label_col: str = "pred_label") -> pd.DataFrame:
-    """计算光伏逐点损失电量与金额。缺必要列时损失按 0 处理。"""
+    """计算光伏逐点损失电量与金额。缺必要列时损失按 0 处理。
+
+    缺 `inverter_status`（v0.1.35）：不能把缺失状态当「全部正常」来算 `design_pr`——
+    改用**预测为 normal 的白天样本**的 PR 中位作降级基准（pred_label 由检测给出，非真值），
+    并在返回 DataFrame 的 `attrs["degraded"]` 标记 `inverter_status`。
+    """
     out = df.copy()
     if "poa" not in out.columns or "ac_power_kw" not in out.columns:
         return _finalize(out, np.zeros(len(out)), np.zeros(len(out)), price, label_col)
@@ -70,12 +75,22 @@ def compute_pv_loss(df: pd.DataFrame, price: float = C.DEFAULT_PRICE,
 
     # 设计 PR：正常白天样本中位 PR
     pr = work["pr"].to_numpy(dtype=float)
-    status = out["inverter_status"].to_numpy() if "inverter_status" in out.columns else np.zeros(len(out))
     day = (ref > 1e-6) & np.isfinite(pr)
-    normal_day = day & (status == C.STATUS_NORMAL)
+    has_status = "inverter_status" in out.columns
+    if has_status:
+        status = out["inverter_status"].to_numpy()
+        normal_day = day & (status == C.STATUS_NORMAL)
+        degraded = []
+    else:
+        # 缺状态码：用预测标签 normal 作为运行正常的代理（不读 true_label）
+        pred = (out[label_col].to_numpy() == "normal") if label_col in out.columns else np.ones(len(out), dtype=bool)
+        normal_day = day & pred
+        degraded = ["inverter_status"]
     design_pr = float(np.nanmedian(pr[normal_day])) if normal_day.sum() > 5 else 0.8
     design_pr = max(design_pr, 0.5)
-    return _finalize(out, ref * design_pr, actual, price, label_col)
+    result = _finalize(out, ref * design_pr, actual, price, label_col)
+    result.attrs["degraded"] = degraded
+    return result
 
 
 def compute_loss(df: pd.DataFrame, kind: str, price: float = C.DEFAULT_PRICE,
