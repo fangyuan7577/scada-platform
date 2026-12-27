@@ -1,5 +1,7 @@
 # PowerPath Operate · 新能源场站 SCADA 性能评估与异常诊断平台
 
+> 🧭 PowerPath 家族导航见 [powerpath-core/docs/FAMILY.md](https://github.com/fangyuan7577/powerpath-core/blob/main/docs/FAMILY.md)。
+
 > ⚠️ **合成数据演示 / 售前估算口径，不构成运行考核依据。**
 
 一个本地可运行、可测试、可展示的风光 SCADA 性能评估与异常诊断平台。内置**可复现的合成数据生成器 + 已知故障注入**，用于跑通全流程并量化异常检测效果；无真实 SCADA 数据也可完整体验。
