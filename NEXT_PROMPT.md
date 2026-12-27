@@ -1,12 +1,15 @@
 # NEXT_PROMPT — 下一轮唯一目标
 
-> 复盘（v0.1.35 收尾）：第四轮三轮更新完成——v0.1.33 PR 温度灵敏度不可得时不再返回全 0、
-> v0.1.34 风电缺 status 时稳健拟合功率曲线、v0.1.35 光伏缺 inverter_status 时损失基准 PR_design 不再把缺失当「全部正常」；
-> 338 passed + 1 skipped，本地 3 个提交（bd9198a / 43f7795 / dcc5d62），未 push。
+> 复盘（v0.1.36 发布后）：v0.1.33/0.1.34/0.1.35 三轮改进（PR 灵敏度不可得、缺 status 稳健曲线、缺 inverter_status 的 PR_design 降级）
+> 已 push 并发布 v0.1.36 tag + GitHub Release；推送后 CI 曾失败 2 项（`np.argsort` 对重复 rpm 顺序的平台差异），
+> 已修 `anomaly._interp_curve`（同 x 取均值再插值），CI run 52104878445 / 52105154066 均 success；
+> 343 passed + 1 skipped；tag v0.1.36 → `5df8114`；HEAD `a6366d2` == origin/main。
 > 用户已授权缺陷类改动（core 文件 loss_econ.py / wind_model.py / pv_model.py / anomaly.py / io_utils.py 等可改，
 > 须在说明写「本次经授权改动了 `<文件>`」）；正常口径/阈值变更仍需另行取得授权。
 > 摩擦点：①探针先量化「修复前 vs 修复后」再写测试；②改缺失值语义要全链核对（attrs/结果字典/KPI/CLI/看板/报告）；
-> ③稳健拟合不能用默认索引假设（已测乱序/重复/非零索引起点）；④PowerShell 内联 Python 易解析坏，探针一律写成 `.py` 文件。
+> ③稳健拟合不能用默认索引假设（已测乱序/重复/非零索引起点）；④PowerShell 内联 Python 易解析坏，探针一律写成 `.py` 文件；
+> ⑤同一代码/锁定依赖，np.argsort 对重复键的相等元素顺序不保证跨平台一致——需去重取均值或 kind="stable"；
+> ⑥Linux 复现用 WSL Ubuntu + `uv venv --python 3.12` + 镜像 pip；WSL 内 docker CLI 挂起，pytest 用 `-k "not docker_build_optional"`。
 
 ## 唯一主目标
 **CLI `analyze` / `report` 缺必需列时不得「成功退出并给出一套看似正常的假结果」。**
