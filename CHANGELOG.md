@@ -2,6 +2,21 @@
 
 本文件记录《新能源场站 SCADA 性能评估与异常诊断平台》的版本变更。
 
+## v0.1.37
+
+### 修复（CLI `analyze` / `report` 缺必需列时不再「成功退出 + 全 0 假结果」）
+- **症状（实测）**：200 h 风电 CSV 去掉 `power_kw` 后 `python -m src.cli analyze --kind wind --csv ...` 仍 **exit 0**，
+  输出 `{"f1":0.0,"precision":0.0,"recall":0.0,"macro_f1":0.1838,"eval_available":true,"loss_kwh":0.0,"degraded":["power_kw"]}`；
+  `report` 同样会生成一套空报告并 exit 0。用户看到的是「JSON 成功 + 全是 0」而非「缺必需列，无法分析」。
+- **根因**：`src/cli.py::_read_input` 只做 `read_csv_robust → clean_frame`，**未调用 `validate_schema`**；
+  缺列在清洗后由下游静默降级，缺少「必需列」这一前置阻断（看板侧有 `ui_guard.check_analysis_inputs` 阻断，CLI 没有）。
+- **修法**：`_read_input` 读取后先 `io_utils.validate_schema(raw, kind)`，有缺失抛 `ValueError(f"缺少必需列：{...}")`；
+  由 `main()` 既有 `try/except` 转成 `{"status":"error",...}` + exit 2。复用现有校验函数，不另写必需列判断。
+- **修后**：缺 `power_kw` / `poa` / `ac_power_kw` 时均 **exit 2**，输出 `{"status":"error","error":"ValueError: 缺少必需列：<列名>"}`，
+  **不打印** f1/loss 结果、**不写出** summary/anomaly/html 报告文件。正常 CSV 行为不变（`records`、`f1`、`loss_kwh`、`degraded` 等字段逐项一致）。
+- 新增 `tests/test_cli.py` 5 用例（wind 缺列、pv 缺列、缺列无结果 JSON、report 缺列不产文件、正常 CSV 回归）；**348 passed + 1 skipped**。
+- 未改任何阈值/常数与检测逻辑。
+
 ## v0.1.36
 
 ### 修复（跨平台确定性：风速-转速一致性插值对重复 rpm 的顺序依赖；本次经授权改动了 `src/anomaly.py` 的 `_interp_curve`）

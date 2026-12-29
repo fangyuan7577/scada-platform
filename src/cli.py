@@ -7,6 +7,10 @@
 
 设计：**只做参数解析与编排**，计算与导出复用 `src.pipeline` / `src.report`，
 不复制任何业务口径，避免双份实现漂移。
+
+输入校验：`analyze` / `report` 在 CSV 缺必需列（`io_utils.validate_schema`）时，
+`_read_input` 抛 `ValueError` → `main` 捕获后输出 `{"status":"error",...}` 并 exit 2，
+**不产出任何结果 JSON 或报告文件**，避免「缺列却成功退出、给出全 0 假结果」。
 """
 from __future__ import annotations
 
@@ -27,7 +31,12 @@ from . import synth_data as SD
 
 def _read_input(path: str, kind: str) -> pd.DataFrame:
     bounds = IO.WIND_BOUNDS if kind == "wind" else IO.PV_BOUNDS
-    df, _ = IO.clean_frame(IO.read_csv_robust(path), bounds=bounds)
+    raw = IO.read_csv_robust(path)
+    # 缺必需列时直接失败，避免「清洗成缺列表后照常出全 0 结果」这种假成功
+    missing = IO.validate_schema(raw, kind)
+    if missing:
+        raise ValueError(f"缺少必需列：{', '.join(missing)}")
+    df, _ = IO.clean_frame(raw, bounds=bounds)
     return df
 
 

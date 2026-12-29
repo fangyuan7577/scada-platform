@@ -58,3 +58,63 @@ def test_analyze_missing_file_nonzero(capsys):
     assert rc == 2
     out = capsys.readouterr().out
     assert "error" in out
+
+
+# --- 缺必需列：CLI 必须失败退出，不得输出「看似正常的全 0 结果」 ---
+
+def _write_dropped(tmp_path, kind, drop_col, n=200):
+    from src import synth_data as SD
+    df = (SD.generate_wind_dataframe if kind == "wind" else SD.generate_pv_dataframe)(n_hours=n)
+    df = df.drop(columns=[drop_col])
+    p = tmp_path / f"{kind}_no_{drop_col}.csv"
+    df.to_csv(p, index=False, encoding="utf-8")
+    return str(p)
+
+
+def test_analyze_wind_missing_required_col_exit2(tmp_path, capsys):
+    csv = _write_dropped(tmp_path, "wind", "power_kw")
+    rc = cli.main(["analyze", "--kind", "wind", "--csv", csv])
+    assert rc == 2
+    out = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert out["status"] == "error"
+    assert "power_kw" in out["error"]
+
+
+def test_analyze_pv_missing_required_col_exit2(tmp_path, capsys):
+    csv = _write_dropped(tmp_path, "pv", "poa")
+    rc = cli.main(["analyze", "--kind", "pv", "--csv", csv])
+    assert rc == 2
+    out = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert out["status"] == "error"
+    assert "poa" in out["error"]
+
+
+def test_analyze_missing_col_no_result_json(tmp_path, capsys):
+    csv = _write_dropped(tmp_path, "wind", "wind_speed")
+    rc = cli.main(["analyze", "--kind", "wind", "--csv", csv])
+    assert rc == 2
+    out = capsys.readouterr().out
+    # 不得出现结果 JSON 字段
+    assert '"f1"' not in out and "loss_kwh" not in out
+    assert "wind_speed" in out
+
+
+def test_report_missing_col_no_files(tmp_path, capsys):
+    csv = _write_dropped(tmp_path, "pv", "ac_power_kw")
+    outdir = tmp_path / "rep_missing"
+    rc = cli.main(["report", "--kind", "pv", "--csv", csv, "--out", str(outdir)])
+    assert rc == 2
+    # 不得写出任何报告文件
+    assert not (outdir / "summary_pv.csv").exists()
+    assert not (outdir / "anomaly_pv.csv").exists()
+    assert not (outdir / "report_pv.html").exists()
+    out = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert out["status"] == "error" and "ac_power_kw" in out["error"]
+
+
+def test_normal_csv_still_ok(tmp_path, capsys):
+    csv = _make_csv(tmp_path, "wind", 300)
+    rc = cli.main(["analyze", "--kind", "wind", "--csv", csv])
+    assert rc == 0
+    out = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert out["records"] == 300 and out["degraded"] == []

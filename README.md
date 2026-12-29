@@ -169,6 +169,8 @@ scripts\run_app.bat
 - `analyze` 打印 JSON（f1 / precision / recall / loss_kwh / loss_yuan）。
 - `report` 导出 summary / anomaly / low_pr / html 到指定目录。
 - CLI 复用 `pipeline` 与 `report`，不复制业务口径；失败返回退出码 2。
+- 缺必需列（风电 `timestamp/wind_speed/power_kw`；光伏 `timestamp/poa/ac_power_kw`）时**直接失败**：
+  返回退出码 2、输出 `{"status":"error","error":"...缺少必需列：<列名>"}`，不打印 f1/loss 结果，也不写出任何报告文件。
 
 ---
 
