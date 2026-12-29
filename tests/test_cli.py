@@ -118,3 +118,60 @@ def test_normal_csv_still_ok(tmp_path, capsys):
     assert rc == 0
     out = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
     assert out["records"] == 300 and out["degraded"] == []
+
+
+# --- 必需列存在但整列无有效数值：不得静默输出 0 损失 / 假指标 ---
+
+def _write_blanked(tmp_path, kind, col, n=50):
+    from src import synth_data as SD
+    df = (SD.generate_wind_dataframe if kind == "wind" else SD.generate_pv_dataframe)(n_hours=n)
+    df[col] = float("nan")
+    p = tmp_path / f"{kind}_blank_{col}.csv"
+    df.to_csv(p, index=False, encoding="utf-8")
+    return str(p)
+
+
+def test_analyze_wind_all_nan_power_exit2(tmp_path, capsys):
+    csv = _write_blanked(tmp_path, "wind", "power_kw")
+    rc = cli.main(["analyze", "--kind", "wind", "--csv", csv])
+    assert rc == 2
+    out = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert out["status"] == "error" and "power_kw" in out["error"]
+
+
+def test_analyze_wind_all_nan_windspeed_exit2(tmp_path, capsys):
+    csv = _write_blanked(tmp_path, "wind", "wind_speed")
+    rc = cli.main(["analyze", "--kind", "wind", "--csv", csv])
+    assert rc == 2
+    out = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert out["status"] == "error" and "wind_speed" in out["error"]
+
+
+def test_analyze_pv_all_nan_poa_exit2(tmp_path, capsys):
+    csv = _write_blanked(tmp_path, "pv", "poa")
+    rc = cli.main(["analyze", "--kind", "pv", "--csv", csv])
+    assert rc == 2
+    out = capsys.readouterr().out
+    assert "poa" in out and '"loss_kwh"' not in out
+
+
+def test_report_all_nan_no_files(tmp_path, capsys):
+    csv = _write_blanked(tmp_path, "pv", "ac_power_kw")
+    outdir = tmp_path / "rep_blank"
+    rc = cli.main(["report", "--kind", "pv", "--csv", csv, "--out", str(outdir)])
+    assert rc == 2
+    assert not (outdir / "summary_pv.csv").exists()
+    assert not (outdir / "report_pv.html").exists()
+
+
+def test_partial_nan_still_ok(tmp_path, capsys):
+    # 少量 NaN 仍应正常跑（不误杀 partial-year 缺测数据）
+    from src import synth_data as SD
+    df = SD.generate_wind_dataframe(n_hours=300)
+    df.loc[df.index[:5], "power_kw"] = float("nan")
+    p = tmp_path / "wind_partial_nan.csv"
+    df.to_csv(p, index=False, encoding="utf-8")
+    rc = cli.main(["analyze", "--kind", "wind", "--csv", str(p)])
+    assert rc == 0
+    out = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert out["records"] == 300

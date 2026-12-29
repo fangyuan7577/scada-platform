@@ -2,6 +2,21 @@
 
 本文件记录《新能源场站 SCADA 性能评估与异常诊断平台》的版本变更。
 
+## v0.1.38
+
+### 修复（CLI 必需列「存在但整列无有效数值」不再静默输出 0 损失 / 假指标）
+- **症状（实测）**：必需列在表头存在、但整列 NaN 时，v0.1.37 的列名校验会通过 → `analyze` exit 0：
+  风电 `power_kw` 全 NaN → `{"records":50,"loss_kwh":0.0,"unknown_loss_rows":50,...}`（被误读成「零损失」）；
+  `wind_speed` 全 NaN → 仍报出 f1/precision（无有效输入却给分）；`report` 同样生成空报告并 exit 0。
+- **根因**：`validate_schema` 只查列名，不查有效值；`clean_frame` 把全 NaN / 全脏值 / 全越限列洗成「看起来正常的表」，
+  下游按全 NaN 算出零损失/空曲线，给出「JSON 成功」的假结果。
+- **修法**：`_read_input` 在 `clean_frame` 后按 `io_utils.REQUIRED_COLS`（除 `timestamp`）统计 `notna().sum()`，
+  任一必需列 **整列有效值为 0** 即抛 `ValueError(f"必需列无有效数值：{...}")`，复用 `main()` 的 `try/except` → exit 2 + 错误 JSON。
+  不改核心口径、不改判定阈值；仅「整列全空」才失败，**少量缺测/partial-year 仍正常分析**。
+- **修后**：缺有效值的 `power_kw` / `wind_speed` / `poa` / `ac_power_kw` 均 **exit 2**、不产出结果 JSON / 报告文件；
+  完整有效列行为逐项不变；少量 NaN（前 5 行缺测）仍 exit 0、`records` 不变。
+- 新增 `tests/test_cli.py` 5 用例（wind power_kw 全 NaN、wind_speed 全 NaN、pv poa 全 NaN、report 全 NaN 不产文件、少量 NaN 回归）；**353 passed + 1 skipped**。
+
 ## v0.1.37
 
 ### 修复（CLI `analyze` / `report` 缺必需列时不再「成功退出 + 全 0 假结果」）

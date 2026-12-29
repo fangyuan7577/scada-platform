@@ -171,6 +171,8 @@ scripts\run_app.bat
 - CLI 复用 `pipeline` 与 `report`，不复制业务口径；失败返回退出码 2。
 - 缺必需列（风电 `timestamp/wind_speed/power_kw`；光伏 `timestamp/poa/ac_power_kw`）时**直接失败**：
   返回退出码 2、输出 `{"status":"error","error":"...缺少必需列：<列名>"}`，不打印 f1/loss 结果，也不写出任何报告文件。
+- 必需列存在但**整列无有效数值**（全 NaN / 全脏值 / 全越限）时同样**直接失败**：退出码 2、
+  `{"status":"error","error":"...必需列无有效数值：<列名>"}`，避免把「没数据」当「零损失 / 假指标」。少量缺测仍照常分析。
 
 ---
 

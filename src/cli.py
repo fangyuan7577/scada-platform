@@ -9,8 +9,9 @@
 不复制任何业务口径，避免双份实现漂移。
 
 输入校验：`analyze` / `report` 在 CSV 缺必需列（`io_utils.validate_schema`）时，
-`_read_input` 抛 `ValueError` → `main` 捕获后输出 `{"status":"error",...}` 并 exit 2，
-**不产出任何结果 JSON 或报告文件**，避免「缺列却成功退出、给出全 0 假结果」。
+或必需列存在但**整列无有效数值**（全 NaN / 全脏值 / 全越限）时，`_read_input` 抛 `ValueError` →
+`main` 捕获后输出 `{"status":"error",...}` 并 exit 2，**不产出任何结果 JSON 或报告文件**，
+避免「缺列 / 无数据却成功退出、给出全 0 假结果」。
 """
 from __future__ import annotations
 
@@ -37,6 +38,12 @@ def _read_input(path: str, kind: str) -> pd.DataFrame:
     if missing:
         raise ValueError(f"缺少必需列：{', '.join(missing)}")
     df, _ = IO.clean_frame(raw, bounds=bounds)
+    # 列名存在但整列无有效数值（全 NaN / 全脏值 / 越限被置 NaN）时，下游会静默得到
+    # 零损失 / 空曲线并给出「看似正常」的结果；这里显式失败，避免把「没数据」当「没问题」。
+    empty = [c for c in IO.REQUIRED_COLS.get(kind, [])
+             if c != "timestamp" and df[c].notna().sum() == 0]
+    if empty:
+        raise ValueError(f"必需列无有效数值（整列为空或全 NaN）：{', '.join(empty)}，无法分析")
     return df
 
 
