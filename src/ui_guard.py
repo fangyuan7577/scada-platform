@@ -32,6 +32,12 @@ def check_analysis_inputs(df: pd.DataFrame, kind: str) -> list[str]:
         # 缺必需列时后续行数/时间判断意义有限，直接返回
         return problems
 
+    # 1b) 列名在但整列无有效数值（全 NaN / 全脏值 / 全越限）：阻断，避免「成功但全是 0」
+    empty = IO.empty_required_cols(df, kind)
+    if empty:
+        problems.append(f"必需列无有效数值（整列为空或全 NaN）：{', '.join(empty)}，无法分析。")
+        return problems
+
     # 2) 行数过少
     if len(df) < MIN_ROWS_WARN:
         problems.append(f"样本过少（{len(df)} 行 < {MIN_ROWS_WARN}）：结论仅供参考，建议提供更长时间序列。")

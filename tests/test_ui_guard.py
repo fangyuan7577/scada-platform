@@ -60,3 +60,54 @@ def test_pv_kind_required_columns():
 def test_constants_from_config():
     assert UG.MIN_ROWS_WARN == C.MIN_ROWS_WARN
     assert UG.MIN_DAYS_WARN == C.MIN_DAYS_WARN
+
+
+# --- 必需列整列无有效数值：看板须阻断（与 CLI 同判据） ---
+
+def _blanked(kind, col, n=100):
+    if kind == "wind":
+        df = _good(n)
+    else:
+        df = pd.DataFrame({
+            "timestamp": pd.date_range("2023-01-01", periods=n, freq="h"),
+            "poa": np.linspace(0, 800, n),
+            "ac_power_kw": np.linspace(0, 500, n),
+        })
+    df[col] = np.nan
+    return df
+
+
+def test_all_nan_power_blocked():
+    df = _blanked("wind", "power_kw")
+    problems = UG.check_analysis_inputs(df, "wind")
+    assert any("无有效数值" in p and "power_kw" in p for p in problems)
+    assert not UG.is_usable(df, "wind")
+
+
+def test_all_nan_windspeed_blocked():
+    df = _blanked("wind", "wind_speed")
+    problems = UG.check_analysis_inputs(df, "wind")
+    assert any("无有效数值" in p and "wind_speed" in p for p in problems)
+    assert not UG.is_usable(df, "wind")
+
+
+def test_all_nan_pv_poa_blocked():
+    df = _blanked("pv", "poa")
+    problems = UG.check_analysis_inputs(df, "pv")
+    assert any("无有效数值" in p and "poa" in p for p in problems)
+    assert not UG.is_usable(df, "pv")
+
+
+def test_partial_nan_still_usable():
+    df = _good(100)
+    df.loc[df.index[:5], "power_kw"] = np.nan
+    assert UG.check_analysis_inputs(df, "wind") == []
+    assert UG.is_usable(df, "wind")
+
+
+def test_cli_and_guard_share_empty_judgement():
+    # 同一份「整列全 NaN」数据，io_utils.empty_required_cols 与 ui_guard 判据一致
+    from src import io_utils as IO
+    df = _blanked("wind", "power_kw")
+    assert IO.empty_required_cols(df, "wind") == ["power_kw"]
+    assert any("power_kw" in p for p in UG.check_analysis_inputs(df, "wind"))

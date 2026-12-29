@@ -2,6 +2,18 @@
 
 本文件记录《新能源场站 SCADA 性能评估与异常诊断平台》的版本变更。
 
+## v0.1.39
+
+### 修复（看板 `ui_guard` 未拦截「必需列存在但整列无有效数值」）
+- **症状**：看板入口 `ui_guard.check_analysis_inputs` 仅用 `validate_schema` 查列名；上传 `power_kw` 全 NaN 的风电 CSV 被判「可分析」，
+  进入 `run_analysis` 后产出全 0 损失 / 空曲线，用户看到「成功但全是 0」。v0.1.38 已修 CLI，看板这条入口仍未拦截。
+- **修法**：新增 `io_utils.empty_required_cols(df, kind)`（非 timestamp 必需列 `notna().sum()==0` 即返回该列），
+  `ui_guard.check_analysis_inputs` 在列名校验通过后调用它，命中即追加**阻断级**问题
+  `必需列无有效数值（整列为空或全 NaN）：<列名>，无法分析。` 并返回；CLI `_read_input` 复用同一函数（消除双份逻辑）。
+- **修后**：看板缺有效值的 `power_kw` / `wind_speed` / `poa` / `ac_power_kw` → 阻断（`is_usable=False` 并提示缺哪列）；
+  少量 NaN / partial-year 仍可用；完整有效列 `check_analysis_inputs` 行为不变（返回空列表）。未改 `is_usable` 的提示级（样本过少/跨度不足）判定。
+- 新增 `tests/test_ui_guard.py` 5 用例；**358 passed + 1 skipped**；README §9、CHANGELOG 同步。
+
 ## v0.1.38
 
 ### 修复（CLI 必需列「存在但整列无有效数值」不再静默输出 0 损失 / 假指标）

@@ -93,6 +93,24 @@ def validate_schema(df: pd.DataFrame, kind: str) -> list[str]:
     return [c for c in required if c not in df.columns]
 
 
+def empty_required_cols(df: pd.DataFrame, kind: str) -> list[str]:
+    """返回「列存在但整列无有效数值」的必需列（不含 timestamp）。
+
+    用于区分「列名缺失」（validate_schema）与「列在但全 NaN / 全脏值 / 全越限」：
+    后者经 clean_frame 会被洗成一张「看起来正常的表」，下游按全 NaN 算出零损失/空曲线，
+    给出「成功但全是 0」的假结果。CLI 与看板共用此判据，避免双份逻辑漂移。
+    """
+    if df is None:
+        return []
+    out = []
+    for c in REQUIRED_COLS.get(kind, ["timestamp"]):
+        if c == "timestamp" or c not in df.columns:
+            continue
+        if df[c].notna().sum() == 0:
+            out.append(c)
+    return out
+
+
 def _decode_bytes(raw: bytes) -> str:
     """把 CSV 原始字节解码为文本，兼容 BOM / UTF-8 / GBK 等常见编码。"""
     for enc in ("utf-8-sig", "gbk", "gb18030"):

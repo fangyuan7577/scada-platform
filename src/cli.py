@@ -40,8 +40,7 @@ def _read_input(path: str, kind: str) -> pd.DataFrame:
     df, _ = IO.clean_frame(raw, bounds=bounds)
     # 列名存在但整列无有效数值（全 NaN / 全脏值 / 越限被置 NaN）时，下游会静默得到
     # 零损失 / 空曲线并给出「看似正常」的结果；这里显式失败，避免把「没数据」当「没问题」。
-    empty = [c for c in IO.REQUIRED_COLS.get(kind, [])
-             if c != "timestamp" and df[c].notna().sum() == 0]
+    empty = IO.empty_required_cols(df, kind)
     if empty:
         raise ValueError(f"必需列无有效数值（整列为空或全 NaN）：{', '.join(empty)}，无法分析")
     return df
