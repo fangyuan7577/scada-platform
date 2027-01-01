@@ -366,7 +366,7 @@ docs/FORMULAS.md     公式 ↔ 源码 ↔ 测试 对照表
 ## 6. 验证方式
 
 ```powershell
-cd D:\开发空间\scada-platform
+cd D:\devspace\scada-platform
 .venv\Scripts\python.exe -m pytest -q                     # 应 343 passed + 1 skipped
 .venv\Scripts\python.exe -m compileall src app.py         # 应 exit 0
 .venv\Scripts\python.exe scripts\check_encoding.py       # 应 [encoding] OK
